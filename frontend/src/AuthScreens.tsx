@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Eye, EyeOff, Moon, Sun } from 'lucide-react';
 import { api, errorMessage } from './lib/api';
+import { ZynckleLogo, ZynckleWordmark } from './components/ZynckleLogo';
 
 type Mode = 'login' | 'register' | 'forgot' | 'reset' | 'verify';
 
@@ -28,6 +29,7 @@ export default function AuthGate({ onSuccess, theme, onTheme }: { onSuccess: (to
   const [devLink, setDevLink] = useState('');
   const [busy, setBusy] = useState(false);
   const [google, setGoogle] = useState(false);
+  const [tilt, setTilt] = useState({ x: 0, y: 0 });
   const token = params.get('token') || '';
 
   useEffect(() => {
@@ -71,7 +73,7 @@ export default function AuthGate({ onSuccess, theme, onTheme }: { onSuccess: (to
   const sub = { register: 'A calmer place to plan, write, build and bring people together.', login: 'Pick up exactly where you left off.', forgot: 'Enter the email you use for Zynckle and we will create a reset link.', reset: 'Use at least 10 characters with a number or symbol. Other sessions will be signed out.', verify: 'One moment while we confirm your address.' }[mode];
 
   return <div className="auth-screen"><button className="icon-button auth-theme" onClick={onTheme} aria-label="Toggle theme">{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</button>
-    <section className="auth-panel"><a className="brand" href="/"><span className="brand-mark">z</span><span>zynckle</span></a><div className="eyebrow">ONE WORKSPACE. EVERYTHING CONNECTED.</div><h1>{heading}</h1><p className="welcome-sub">{sub}</p>
+    <section className="auth-panel"><a className="brand" href="/" aria-label="Zynckle home"><ZynckleLogo size={34} /><ZynckleWordmark /></a><div className="eyebrow">ONE WORKSPACE. EVERYTHING CONNECTED.</div><h1>{heading}</h1><p className="welcome-sub">{sub}</p>
       {mode === 'verify' ? <div className="auth-form">{busy && <p className="welcome-sub">Checking your link…</p>}{info && <p className="zy-auth-info" role="status">{info}</p>}{error && <p className="auth-error" role="alert">{error}</p>}<button className="button-primary auth-submit" onClick={() => switchMode('login')}>Continue to sign in</button></div>
         : <form onSubmit={submit} className="auth-form">
           {mode === 'register' && <label>Your name<input required autoComplete="name" value={name} onChange={e => setName(e.target.value)} placeholder="Alex Morgan" maxLength={100} /></label>}
@@ -89,5 +91,23 @@ export default function AuthGate({ onSuccess, theme, onTheme }: { onSuccess: (to
       {mode === 'register' || mode === 'login' ? <button className="auth-switch" onClick={() => switchMode(mode === 'register' ? 'login' : 'register')}>{mode === 'register' ? 'Already have an account? Sign in' : 'New to Zynckle? Create an account'}</button>
         : mode !== 'verify' && <button className="auth-switch" onClick={() => switchMode('login')}><ArrowLeft size={12} /> Back to sign in</button>}
       <p className="auth-foot">Passwords are hashed with bcrypt; sessions can be revoked from Settings. Keep the API behind HTTPS before allowing remote access.</p></section>
-    <aside className="auth-aside"><div className="auth-aside-art"><span>z</span><i /><b /></div><p>Plan with clarity.<br />Make with intention.</p><span>YOUR WORK, IN GOOD COMPANY.</span></aside></div>;
+    <aside
+      className="auth-aside"
+      onMouseMove={e => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        const nx = (e.clientX - rect.left) / rect.width - 0.5;
+        const ny = (e.clientY - rect.top) / rect.height - 0.5;
+        setTilt({ x: Math.round(-ny * 14 * 10) / 10, y: Math.round(nx * 14 * 10) / 10 });
+      }}
+      onMouseLeave={() => setTilt({ x: 0, y: 0 })}
+    >
+      <div
+        className="auth-aside-art"
+        style={{ transform: `perspective(900px) rotateX(${tilt.x}deg) rotateY(${tilt.y}deg)` }}
+      >
+        <ZynckleLogo size={310} variant="hero" />
+      </div>
+      <p>Plan with clarity.<br />Make with intention.</p>
+      <span>YOUR WORK, IN GOOD COMPANY.</span>
+    </aside></div>;
 }

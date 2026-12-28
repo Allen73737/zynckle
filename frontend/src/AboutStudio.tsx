@@ -27,6 +27,7 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
+import { ZynckleLogo } from './components/ZynckleLogo';
 
 export type TopicCategory = 'all' | 'architecture' | 'engines' | 'collaboration' | 'ai' | 'security';
 
@@ -410,7 +411,7 @@ export default function AboutStudio({ notify: _notify }: { notify?: (msg: string
   return (
     <div className="about-studio-root zy-page-container">
       {/* Hero Welcome Row */}
-      <section className="welcome-row subpage-welcome">
+      <section className="welcome-row subpage-welcome about-hero-row">
         <div>
           <div className="eyebrow">ZYNCKLE ECOSYSTEM &amp; SPECIFICATION</div>
           <h1>
@@ -420,6 +421,9 @@ export default function AboutStudio({ notify: _notify }: { notify?: (msg: string
             The unified collaborative workspace and research operating system. Explore the architectural foundation,
             LaTeX studio with live PDF, real-time Yjs co-editing, and server-enforced permissions.
           </p>
+        </div>
+        <div className="about-hero-emblem" aria-hidden="true">
+          <ZynckleLogo size={136} variant="hero" themed />
         </div>
       </section>
 

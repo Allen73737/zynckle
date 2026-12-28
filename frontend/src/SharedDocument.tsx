@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import DOMPurify from 'dompurify';
 import { ExternalLink, Monitor, Smartphone, Tablet } from 'lucide-react';
 import { api, errorMessage, timeAgo } from './lib/api';
+import { ZynckleLogo, ZynckleWordmark } from './components/ZynckleLogo';
 import './rich-text.css';
 
 type Shared =
@@ -26,7 +27,7 @@ export default function SharedDocument({ token }: { token: string }) {
   const isPreview = item?.kind === 'preview';
   return <div className={`zy-shared-page ${isPreview ? 'wide' : ''}`}>
     <header className="zy-shared-head">
-      <a className="brand" href="/"><span className="brand-mark">z</span><span>zynckle</span></a>
+      <a className="brand" href="/" aria-label="Zynckle home"><ZynckleLogo size={32} /><ZynckleWordmark /></a>
       <span className="zy-shared-badge">{isPreview ? 'Shared website preview' : 'Read-only shared document'}</span>
     </header>
     <main className="zy-shared-main">

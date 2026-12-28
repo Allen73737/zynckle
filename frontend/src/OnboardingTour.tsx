@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Command, FolderKanban, NotebookPen, Sparkles, Users, X, Zap } from 'lucide-react';
+import { ZynckleLogo } from './components/ZynckleLogo';
 
 const STEPS = [
   { icon: Sparkles, title: 'Welcome to Zynckle', body: 'Projects, documents, code, files and an AI that knows your workspace, in one place. This takes under a minute.', cta: null },
@@ -44,7 +45,11 @@ export default function OnboardingTour({ onClose }: { onClose: () => void }) {
   return <div className="modal-backdrop zy-tour-backdrop">
     <div className="modal zy-tour" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="tour-title" aria-describedby="tour-body">
       <button className="icon-button zy-tour-close" onClick={onClose} aria-label="Close"><X size={16}/></button>
-      <span className="zy-tour-icon" aria-hidden="true"><Icon size={22}/></span>
+      {step === 0 ? (
+        <div className="zy-tour-logo" aria-hidden="true"><ZynckleLogo size={50} /></div>
+      ) : (
+        <span className="zy-tour-icon" aria-hidden="true"><Icon size={22}/></span>
+      )}
       <div className="eyebrow">STEP {step + 1} OF {STEPS.length}</div>
       <h2 id="tour-title">{title}</h2>
       <p id="tour-body">{body}</p>

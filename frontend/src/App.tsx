@@ -7,6 +7,7 @@ import NotificationsPanel from './NotificationsPanel';
 import CommandPalette from './CommandPalette';
 import QuickCapture from './QuickCapture';
 import ScratchpadDrawer from './components/ScratchpadDrawer';
+import { ZynckleLogo, ZynckleWordmark } from './components/ZynckleLogo';
 import { Projects, ProjectDetail, Tasks, TaskDrawer, type Project, type Task } from './ProjectViews';
 import type { Account } from './SettingsStudio';
 import { api, ApiError, errorMessage, formatBytes, markSignedIn, streamAI, upgradeLegacySession } from './lib/api';
@@ -356,8 +357,8 @@ export default function App() {
         {sidebarExpanded ? (
           <>
             <NavLink to="/" className="drawer-brand" aria-label="Zynckle home">
-              <span className="brand-mark">z</span>
-              <span>zynckle</span>
+              <ZynckleLogo size={34} />
+              <ZynckleWordmark />
             </NavLink>
             <button
               className="drawer-collapse-btn"
@@ -576,8 +577,8 @@ export default function App() {
                 <Menu size={20}/>
               </button>
               <NavLink to="/" className="topbar-brand" aria-label="Zynckle home">
-                <span className="brand-mark">z</span>
-                <span className="brand-text">zynckle</span>
+                <ZynckleLogo size={32} />
+                <ZynckleWordmark className="brand-text" />
               </NavLink>
             </>
           )}
@@ -656,7 +657,7 @@ export default function App() {
         <Route path="/verify-email" element={<VerifyEmail onDone={() => { loadWorkspace(); navigate('/settings#profile'); }}/>}/>
         <Route path="*" element={<NotFound/>}/>
       </Routes></Suspense>
-      <footer className="page-footer"><span>© 2026 Zynckle Studio</span><span className="api-status"><i className={apiStatus.startsWith('Connected') ? 'online' : ''}/>{apiStatus}</span><span className="api-status" title="Realtime updates"><i className={liveStatus === 'live' ? 'online' : ''}/>{liveStatus === 'live' ? 'Live sync on' : liveStatus === 'connecting' ? 'Connecting live sync' : 'Live sync offline · retrying'}</span><button className="footer-help" onClick={() => setPaletteOpen(true)}><Command size={13}/> Ctrl K</button><NavLink to="/about" className="footer-help"><Info size={13}/> About</NavLink><NavLink to="/privacy" className="footer-help">Privacy</NavLink><NavLink to="/terms" className="footer-help">Terms</NavLink><NavLink to="/ai" className="footer-help"><Sparkles size={13}/> AI tools</NavLink></footer></div></main>
+      <footer className="page-footer"><span className="footer-brand-stamp"><ZynckleLogo size={18} variant="bare" /><span>© 2026 Zynckle Studio</span></span><span className="api-status"><i className={apiStatus.startsWith('Connected') ? 'online' : ''}/>{apiStatus}</span><span className="api-status" title="Realtime updates"><i className={liveStatus === 'live' ? 'online' : ''}/>{liveStatus === 'live' ? 'Live sync on' : liveStatus === 'connecting' ? 'Connecting live sync' : 'Live sync offline · retrying'}</span><button className="footer-help" onClick={() => setPaletteOpen(true)}><Command size={13}/> Ctrl K</button><NavLink to="/about" className="footer-help"><Info size={13}/> About</NavLink><NavLink to="/privacy" className="footer-help">Privacy</NavLink><NavLink to="/terms" className="footer-help">Terms</NavLink><NavLink to="/ai" className="footer-help"><Sparkles size={13}/> AI tools</NavLink></footer></div></main>
     {openTask && <TaskDrawer key={openTask.id} task={tasks.find(t => t.id === openTask.id) || openTask} onClose={() => setOpenTask(null)} onSave={updateTask} onDelete={deleteTask} canEdit={canEdit}/>}
     {editingProject && <EditProjectModal project={editingProject} onClose={() => setEditingProject(null)} onSave={updateProject}/>}
     {notificationsOpen && <NotificationsPanel token={token} onClose={() => setNotificationsOpen(false)} onUnreadChange={setUnreadCount}/>}
