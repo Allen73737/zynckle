@@ -42,6 +42,10 @@ class FeatureIntegrationTest extends ApiTestSupport {
         for (JsonNode p : ok(as(member, "GET", "/api/previews", null))) assertNotEquals(id, p.get("id").asText());
         assertEquals(404, as(member, "GET", "/api/previews/" + id, null).statusCode());
         assertEquals(404, as(member, "GET", "/api/previews/" + id + "/share-links", null).statusCode());
+        // Neither global search nor the AI knowledge index may reveal it.
+        assertFalse(ok(as(member, "GET", "/api/search?q=unreleased", null)).toString().contains(id));
+        assertFalse(ok(as(member, "GET", "/api/ai/knowledge/search?q=unreleased", null)).toString().contains(id));
+        assertTrue(ok(as(owner, "GET", "/api/search?q=unreleased", null)).toString().contains(id));
         // Only the owner (or an admin) decides who sees it.
         ok(as(owner, "PATCH", "/api/previews/" + id, "{\"visibility\":\"private\",\"sharedWith\":[\"" + member.userId() + "\"]}"));
         assertEquals(403, as(member, "PATCH", "/api/previews/" + id, "{\"visibility\":\"workspace\"}").statusCode());
@@ -75,6 +79,18 @@ class FeatureIntegrationTest extends ApiTestSupport {
         assertTrue(csp.startsWith("sandbox") && !csp.contains("allow-same-origin"), "a public site must stay in an opaque origin: " + csp);
         ok(as(owner, "DELETE", "/api/share-links/" + link.get("id").asText(), null));
         assertEquals(404, send("GET", "/api/public" + link.get("url").asText(), null).statusCode());
+    }
+
+    @Test
+    void pushSubscriptionsAcceptOnlyRealPushServices() throws Exception {
+        String key = ok(as(owner, "GET", "/api/push/key", null)).get("publicKey").asText();
+        assertEquals(65, java.util.Base64.getUrlDecoder().decode(key).length);
+        String keys = "\"p256dh\":\"" + key + "\",\"auth\":\"BTBZMqHH6r4Tts7J_aSIgg\"}";
+        assertEquals(400, as(owner, "POST", "/api/push/subscriptions", "{\"endpoint\":\"http://169.254.169.254/latest\"," + keys).statusCode());
+        assertEquals(400, as(owner, "POST", "/api/push/subscriptions", "{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/test\",\"p256dh\":\"AAAA\",\"auth\":\"x\"}").statusCode());
+        ok(as(owner, "POST", "/api/push/subscriptions", "{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/test\"," + keys));
+        ok(as(owner, "DELETE", "/api/push/subscriptions", "{\"endpoint\":\"https://fcm.googleapis.com/fcm/send/test\"}"));
+        assertEquals(401, send("GET", "/api/push/key", null).statusCode());
     }
 
     @Test

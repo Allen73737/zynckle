@@ -175,7 +175,7 @@ public class RagService {
             list.add(new Source("file:" + f.get("id"), "file", str(f.get("id")), name, "/drive?file=" + f.get("id"), str(f.get("updated_at")), kind,
                 key + ":" + f.get("size_bytes") + ":" + str(f.get("updated_at")), () -> readBlob(key)));
         }
-        for (Map<String, Object> v : rows("SELECT id, title, url, description, created_at FROM website_preview WHERE workspace_id = ?", workspaceId)) {
+        for (Map<String, Object> v : rows("SELECT id, title, url, description, created_at FROM website_preview WHERE workspace_id = ? AND COALESCE(visibility, 'workspace') <> 'private'", workspaceId)) {
             String text = "Website preview: " + str(v.get("title")) + "\nURL: " + str(v.get("url")) + "\n\n" + str(v.get("description"));
             list.add(new Source("preview:" + v.get("id"), "preview", str(v.get("id")), str(v.get("title")), "/previews?preview=" + v.get("id"), str(v.get("created_at")), "prose", text));
         }

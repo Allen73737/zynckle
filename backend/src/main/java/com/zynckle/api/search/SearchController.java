@@ -61,8 +61,8 @@ public class SearchController {
             String path = String.valueOf(f.get("path"));
             results.add(hit("code-file", f.get("id"), path.substring(path.lastIndexOf('/') + 1), path, "/code/" + f.get("code_project_id") + "?file=" + f.get("id")));
         }
-        for (Map<String, Object> v : jdbc.queryForList("SELECT id, title, url FROM website_preview WHERE workspace_id = ? AND (LOWER(title) LIKE ? OR LOWER(url) LIKE ?) LIMIT 4", ws, like, like))
-            results.add(hit("preview", v.get("id"), v.get("title"), String.valueOf(v.get("url")), "/previews?preview=" + v.get("id")));
+        for (Map<String, Object> v : jdbc.queryForList("SELECT id, title, url, visibility, owner_id, shared_with AS collaborator_ids FROM website_preview WHERE workspace_id = ? AND (LOWER(title) LIKE ? OR LOWER(url) LIKE ?) LIMIT 12", ws, like, like))
+            if (DocumentsController.canSee(v, me)) results.add(hit("preview", v.get("id"), v.get("title"), String.valueOf(v.get("url")), "/previews?preview=" + v.get("id")));
         for (Map<String, Object> u : jdbc.queryForList("SELECT u.id, u.display_name, u.email FROM workspace_member m JOIN app_user u ON u.id = m.user_id WHERE m.workspace_id = ? AND (LOWER(u.display_name) LIKE ? OR LOWER(u.email) LIKE ?) LIMIT 4", ws, like, like))
             results.add(hit("person", u.get("id"), u.get("display_name"), String.valueOf(u.get("email")), "/team"));
 
