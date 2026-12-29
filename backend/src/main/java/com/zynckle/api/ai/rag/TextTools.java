@@ -4,7 +4,7 @@ import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Tokenizing and structural chunking for the retrieval index. Kept in step with backend/lib/rag.mjs. */
+/** Tokenizing and structural chunking for the retrieval index. */
 public final class TextTools {
     private TextTools() {}
 

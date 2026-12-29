@@ -3,7 +3,7 @@ package com.zynckle.api.ai;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** System prompts for each assistant mode. Kept in step with backend/lib/ai.mjs. */
+/** System prompts for each assistant mode. */
 public final class Prompts {
     private Prompts() {}
 

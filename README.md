@@ -200,7 +200,7 @@ Press <kbd>C</kbd> from anywhere in the workspace to launch the **Quick Capture 
 
 ### Workspace Knowledge Engine (RAG)
 
-Implemented in Spring Boot (`backend/src/main/java/com/zynckle/api/ai/rag/RagService.java`, with chat streaming in `AssistantController`), browsable at `/ai/knowledge`. Indexes projects, tasks and comments, documents, LaTeX papers, website previews, code project files and text files in Drive. The optional Node API in `backend/lib/rag.mjs` implements the same contract.
+Implemented in Spring Boot (`backend/src/main/java/com/zynckle/api/ai/rag/RagService.java`, with chat streaming in `AssistantController`), browsable at `/ai/knowledge`. Indexes projects, tasks and comments, documents, LaTeX papers, website previews, code project files and text files in Drive.
 
 | Stage | How it works |
 | :--- | :--- |
