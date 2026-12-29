@@ -8,8 +8,8 @@ import { ActionPlan, splitActions } from './AiActions';
 import { api, errorMessage, streamAI, timeAgo, type Retrieval, type Source } from './lib/api';
 
 type Mode = 'general' | 'meeting' | 'explain' | 'review' | 'bug' | 'database' | 'docs';
-type Rag = 'off' | 'auto' | 'deep';
-type Message = { id: string; role: 'user' | 'assistant'; content: string; createdAt?: string; model?: string; provider?: string; sources?: Source[]; retrieval?: Retrieval | null; feedback?: number };
+type Rag = 'off' | 'auto' | 'deep' | 'agent';
+type Message = { id: string; role: 'user' | 'assistant'; content: string; createdAt?: string; model?: string; provider?: string; sources?: Source[]; retrieval?: Retrieval | null; feedback?: number; steps?: string[] };
 type Conversation = { id: string; title: string; mode: Mode; updatedAt: string; messageCount: number; pinned: boolean };
 type Provider = { id: string; label: string; configured: boolean; defaultModel: string; models: string[] };
 type Status = { available: boolean; provider: string; defaultProvider: string | null; message: string; providers: Provider[]; limits: { perMinute: number; perDay: number } };
@@ -31,8 +31,9 @@ const RAG_OPTIONS: { id: Rag; label: string; hint: string }[] = [
   { id: 'off', label: 'Off', hint: 'Use only the context you select' },
   { id: 'auto', label: 'Auto', hint: 'Search the workspace for every question' },
   { id: 'deep', label: 'Deep', hint: 'Rewrite the question into several searches first (one extra model call)' },
+  { id: 'agent', label: 'Research', hint: 'Zynckle looks things up on its own over several rounds, opening documents, tasks and code before it answers (up to 4 extra model calls)' },
 ];
-const readRag = (): Rag => { try { const v = localStorage.getItem('zynckle-ai-rag'); return v === 'off' || v === 'deep' ? v : 'auto'; } catch { return 'auto'; } };
+const readRag = (): Rag => { try { const v = localStorage.getItem('zynckle-ai-rag'); return v === 'off' || v === 'deep' || v === 'agent' ? v : 'auto'; } catch { return 'auto'; } };
 
 /** Numbered evidence under an answer, with how many of them the answer actually cited. */
 function SourceList({ message, onOpen }: { message: Message; onOpen: (source: Source) => void }) {
@@ -44,7 +45,7 @@ function SourceList({ message, onOpen }: { message: Message; onOpen: (source: So
     <button className="zy-evidence-head" onClick={() => setOpen(o => !o)} aria-expanded={open}>
       <Library size={13}/>
       <span>{sources.length} source{sources.length === 1 ? '' : 's'}{citedCount ? ` · ${citedCount} cited` : ''}</span>
-      {message.retrieval && <small>{message.retrieval.rag === 'deep' ? 'Deep search' : 'Workspace search'} · {message.retrieval.mode} · {message.retrieval.tookMs} ms</small>}
+      {message.retrieval && <small>{message.retrieval.rag === 'agent' ? `Research · ${message.retrieval.steps?.length || 0} steps · ${(message.retrieval.tookMs / 1000).toFixed(1)} s` : `${message.retrieval.rag === 'deep' ? 'Deep search' : 'Workspace search'} · ${message.retrieval.mode} · ${message.retrieval.tookMs} ms`}</small>}
       <ChevronDown size={13} className={open ? 'flip' : ''}/>
     </button>
     {!open && <div className="zy-evidence-strip">{sources.slice(0, 8).map(s => { const Icon = SOURCE_ICONS[s.type] || FileText; return <button key={`${s.n}-${s.id}`} className={s.n && cited.has(s.n) ? 'cited' : ''} onClick={() => onOpen(s)} title={s.snippet || s.label}>{s.n && <b>{s.n}</b>}<Icon size={12}/>{s.label}</button>; })}</div>}
@@ -54,6 +55,7 @@ function SourceList({ message, onOpen }: { message: Message; onOpen: (source: So
         <span className="zy-evidence-body"><strong><Icon size={13}/>{s.label}</strong><small>{SOURCE_LABELS[s.type] || s.type}{s.location ? ` · ${s.location}` : ''}{s.retrieved ? ' · retrieved' : ' · selected'}{typeof s.score === 'number' ? ` · relevance ${Math.round(s.score * 100)}%` : ''}</small>{s.snippet && <em>{s.snippet}</em>}</span>
       </button>
     </li>; })}</ol>}
+    {open && !!message.retrieval?.steps?.length && <ol className="zy-research-steps">{message.retrieval.steps.map(s => <li key={s}>{s}</li>)}</ol>}
     {message.retrieval?.rag === 'deep' && open && message.retrieval.queries.length > 1 && <p className="zy-evidence-queries">Searched for: {message.retrieval.queries.map(q => <code key={q}>{q}</code>)}</p>}
   </div>;
 }
@@ -141,6 +143,7 @@ export default function AIStudio({ projects, tasks = [], canEdit = true, notify,
           }
           setMessages(current => current.map(m => m.id === assistantId ? { ...m, model: meta.model, provider: meta.provider, sources: meta.sources, retrieval: meta.retrieval } : m));
         },
+        onStep: step => setMessages(current => current.map(m => m.id === assistantId ? { ...m, steps: [...(m.steps || []), step] } : m)),
         onDelta: delta => setMessages(current => current.map(m => m.id === assistantId ? { ...m, content: m.content + delta } : m)),
       });
       // Adopt the stored id so feedback and saved action plans attach to the real message.
@@ -232,7 +235,7 @@ export default function AIStudio({ projects, tasks = [], canEdit = true, notify,
             {message.role === 'user' || !parts ? <div className="zy-msg-user-body">{message.content}</div> : <>
               <div className="zy-msg-meta"><span className="zy-ai-glyph small"><Sparkles size={12}/></span>ZYNCKLE{message.model && <small>{message.provider} · {message.model}</small>}</div>
               {message.content ? <Markdown source={parts.text} streaming={live} citations={message.sources} onCite={openSource}/>
-                : <div className="zy-typing-row"><div className="zy-typing"><i/><i/><i/></div>{message.retrieval ? <small>Found {message.retrieval.passages} passage{message.retrieval.passages === 1 ? '' : 's'} in {message.retrieval.tookMs} ms · writing</small> : rag !== 'off' && streaming && index === messages.length - 1 ? <small>{rag === 'deep' ? 'Planning searches and reading your workspace…' : 'Searching your workspace…'}</small> : null}</div>}
+                : <>{!!message.steps?.length && <ol className="zy-research-steps" aria-live="polite">{message.steps.map(s => <li key={s}>{s}</li>)}</ol>}<div className="zy-typing-row"><div className="zy-typing"><i/><i/><i/></div>{message.retrieval ? <small>Found {message.retrieval.passages} passage{message.retrieval.passages === 1 ? '' : 's'} in {message.retrieval.tookMs} ms · writing</small> : rag !== 'off' && streaming && index === messages.length - 1 ? <small>{rag === 'agent' ? (message.steps?.length ? 'Deciding what to check next…' : 'Planning the research…') : rag === 'deep' ? 'Planning searches and reading your workspace…' : 'Searching your workspace…'}</small> : null}</div></>}
               {parts.pending && live && <div className="zy-typing-row"><div className="zy-typing"><i/><i/><i/></div><small>Preparing proposed changes…</small></div>}
               {!live && parts.actions.length > 0 && <ActionPlan messageId={message.id} actions={parts.actions} projects={projects} tasks={tasks} canEdit={canEdit} notify={notify}/>}
               {!live && parts.invalid && <p className="zy-muted-note">The assistant proposed changes in a format that could not be read. Ask it to try again.</p>}

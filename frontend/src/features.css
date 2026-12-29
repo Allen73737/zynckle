@@ -231,3 +231,10 @@
   color: var(--muted);
 }
 
+
+/* ---------- AI research steps ---------- */
+.zy-research-steps { display: grid; gap: 4px; margin: 0 0 10px; padding: 8px 12px 8px 30px; color: var(--muted); font-size: 12.5px; }
+.zy-research-steps li { overflow-wrap: anywhere; }
+/* A narrow thread (context panel open) stacks the assistant's controls instead of clipping them. */
+.zy-ai-toolbar { flex-wrap: wrap; row-gap: 8px; }
+.zy-ai-toolbar .zy-mode-chips { flex: 1 1 260px; min-width: 0; }

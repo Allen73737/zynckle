@@ -22,8 +22,8 @@ spring:
     ignore-migration-patterns: "*:missing"
   mvc:
     async:
-      # AI answers stream over server-sent events; allow long generations.
-      request-timeout: 180s
+      # AI answers stream over server-sent events; allow research rounds plus a long generation.
+      request-timeout: 260s
 management:
   endpoints:
     web:

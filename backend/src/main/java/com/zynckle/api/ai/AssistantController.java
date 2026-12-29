@@ -23,6 +23,8 @@ import java.time.ZoneOffset;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /**
  * Zynckle AI: streaming chat grounded in workspace knowledge, private conversations, and the
@@ -180,14 +182,19 @@ public class AssistantController {
 
     // ---- Retrieval -----------------------------------------------------------------
 
-    private List<String> planQueries(AiClient.Resolved provider, List<Map<String, String>> history) {
+    /** The last few turns, shortened, for the planning calls. */
+    private static String transcript(List<Map<String, String>> history) {
         StringBuilder transcript = new StringBuilder();
         for (Map<String, String> m : history.subList(Math.max(0, history.size() - 6), history.size())) {
             String content = m.get("content");
             transcript.append(m.get("role").toUpperCase(Locale.ROOT)).append(": ").append(content, 0, Math.min(1500, content.length())).append("\n\n");
         }
+        return transcript.toString();
+    }
+
+    private List<String> planQueries(AiClient.Resolved provider, List<Map<String, String>> history) {
         try {
-            String raw = ai.complete(provider, List.of(Map.of("role", "system", "content", Prompts.QUERY_PLANNER), Map.of("role", "user", "content", transcript.toString())), 0, 300, Duration.ofSeconds(12));
+            String raw = ai.complete(provider, List.of(Map.of("role", "system", "content", Prompts.QUERY_PLANNER), Map.of("role", "user", "content", transcript(history))), 0, 300, Duration.ofSeconds(12));
             JsonNode plan = json.readTree(raw.substring(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
             List<String> queries = new ArrayList<>();
             if (plan.path("standalone").isTextual()) queries.add(plan.path("standalone").asText());
@@ -224,23 +231,7 @@ public class AssistantController {
             reranked = ordered != hits;
             hits = ordered.subList(0, Math.min(12, ordered.size()));
         }
-        int room = Math.min(settings.getInt("RAG_CONTEXT_CHARS", 14_000), context.budget);
-        int used = 0;
-        String joined = String.join(" ", queries);
-        for (RagService.Passage passage : RagService.toPassages(hits)) {
-            if (room < 300) break;
-            RagService.Chunk first = passage.first();
-            String where = passage.location() == null || passage.location().isBlank() ? "" : " (" + passage.location() + ")";
-            Map<String, Object> s = source(first.type, first.sourceId, first.title, first.link);
-            s.put("location", passage.location() == null || passage.location().isBlank() ? null : passage.location());
-            s.put("snippet", TextTools.snippet(passage.text(), joined, 260));
-            s.put("score", Math.round(passage.score() * 1000) / 1000.0);
-            s.put("retrieved", true);
-            int size = context.add(first.type + ": " + first.title + where, passage.text(), s, Math.min(room, 3200));
-            if (size == 0) break;
-            room -= size;
-            used++;
-        }
+        int used = addPassages(context, hits, String.join(" ", queries), Math.min(settings.getInt("RAG_CONTEXT_CHARS", 14_000), context.budget), 3200);
         Map<String, Object> retrieval = new LinkedHashMap<>();
         retrieval.put("rag", ragMode);
         retrieval.put("mode", result.mode());
@@ -250,6 +241,154 @@ public class AssistantController {
         retrieval.put("indexed", Map.of("chunks", result.chunks(), "sources", result.sources()));
         retrieval.put("reranked", reranked);
         return retrieval;
+    }
+
+    /** Add search hits as numbered, citable context, skipping passages already there. Returns how many were added. */
+    private static int addPassages(Context context, List<RagService.Hit> hits, String query, int room, int cap) {
+        int used = 0;
+        for (RagService.Passage passage : RagService.toPassages(hits)) {
+            if (room < 300) break;
+            RagService.Chunk first = passage.first();
+            String where = passage.location() == null || passage.location().isBlank() ? "" : " (" + passage.location() + ")";
+            Map<String, Object> s = source(first.type, first.sourceId, first.title, first.link);
+            s.put("location", passage.location() == null || passage.location().isBlank() ? null : passage.location());
+            if (context.sources.stream().anyMatch(o -> Objects.equals(o.get("id"), s.get("id")) && Objects.equals(o.get("location"), s.get("location")) && o.containsKey("retrieved"))) continue;
+            s.put("snippet", TextTools.snippet(passage.text(), query, 260));
+            s.put("score", Math.round(passage.score() * 1000) / 1000.0);
+            s.put("retrieved", true);
+            int size = context.add(first.type + ": " + first.title + where, passage.text(), s, Math.min(room, cap));
+            if (size == 0) break;
+            room -= size;
+            used++;
+        }
+        return used;
+    }
+
+    // ---- Research: the model chooses its own lookups ------------------------------------
+
+    private static final int RESEARCH_ROUNDS = 4, RESEARCH_STEPS = 8;
+
+    /**
+     * Let the model look things up over several rounds before answering: search, open items in full,
+     * list tasks, check project health. Every tool is read-only and limited to what this user can see,
+     * so text found along the way cannot make it change or reveal anything.
+     */
+    private void research(CurrentUser me, Prepared p, Consumer<String> onStep, BooleanSupplier cancelled) {
+        long started = System.nanoTime();
+        Context context = p.research();
+        int selected = context.sources.size(); // what the user picked; everything after this was found
+        List<Map<String, String>> history = p.messages().stream().filter(m -> !"system".equals(m.get("role"))).toList();
+        String question = transcript(history), system = Prompts.RESEARCHER + "\n\nToday is " + LocalDate.now(ZoneOffset.UTC) + ".\n\n" + workspaceIndex(me);
+        List<String> steps = new ArrayList<>(), searches = new ArrayList<>();
+        Set<String> tried = new HashSet<>();
+        for (int round = 0; round < RESEARCH_ROUNDS && context.budget > 1000 && !cancelled.getAsBoolean(); round++) {
+            StringBuilder found = new StringBuilder();
+            for (int i = 0; i < context.blocks.size(); i++) found.append(context.sources.get(i).get("type")).append(':').append(context.sources.get(i).get("id")).append('\n').append(context.blocks.get(i)).append("\n\n");
+            JsonNode plan;
+            try {
+                String raw = ai.complete(p.provider(), List.of(Map.of("role", "system", "content", system),
+                    Map.of("role", "user", "content", "Conversation:\n" + question + "\nFound so far:\n" + (found.isEmpty() ? "nothing yet" : found))), 0, 400, Duration.ofSeconds(25));
+                plan = json.readTree(raw.substring(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
+            } catch (RuntimeException | IOException e) { break; } // answer from what was found
+            boolean progressed = false;
+            for (JsonNode step : plan.path("steps")) {
+                if (steps.size() >= RESEARCH_STEPS || !tried.add(step.toString())) continue;
+                String done;
+                try { done = lookUp(me, context, step, searches); } catch (RuntimeException e) { continue; } // one bad lookup must not lose the answer
+                if (done == null) continue;
+                progressed = true;
+                steps.add(done);
+                onStep.accept(done);
+            }
+            if (!progressed) break;
+        }
+        if (steps.isEmpty()) { // the model would not plan: fall back to one normal search
+            List<String> queries = autoQueries(history);
+            addPassages(context, rag.search(me.workspaceId(), queries, 8, null, List.of()).hits(), String.join(" ", queries), context.budget, 3200);
+        }
+        context.sources.subList(selected, context.sources.size()).forEach(s -> s.put("retrieved", true));
+        p.retrieval().putAll(Map.of("queries", searches, "steps", steps, "passages", context.blocks.size(), "tookMs", (System.nanoTime() - started) / 1_000_000));
+        if (!context.blocks.isEmpty()) p.messages().add(1, reference(context, p.mode()));
+    }
+
+    /** Run one lookup. Returns what was done, for the progress list, or null when it was not possible. */
+    private String lookUp(CurrentUser me, Context context, JsonNode step, List<String> searches) {
+        switch (step.path("tool").asText()) {
+            case "search" -> {
+                String query = step.path("query").asText("").trim();
+                if (query.isEmpty()) return null;
+                if (query.length() > 300) query = query.substring(0, 300);
+                searches.add(query);
+                int n = addPassages(context, rag.search(me.workspaceId(), List.of(query), 6, null, List.of()).hits(), query, Math.min(6000, context.budget), 1600);
+                return "Searched “" + query + "” · " + (n == 0 ? "nothing new" : n + " found");
+            }
+            case "read" -> {
+                String[] ref = step.path("id").asText("").split(":", 2);
+                String title = ref.length == 2 ? open(me, context, ref[0], ref[1]) : null;
+                return title == null ? null : "Read " + title;
+            }
+            case "tasks" -> {
+                StringBuilder sql = new StringBuilder("SELECT t.id, t.title, t.status, t.priority, t.due_date, p.name AS project, u.display_name AS assignee FROM task t JOIN project p ON p.id = t.project_id LEFT JOIN app_user u ON u.id = t.assignee_id WHERE p.workspace_id = ?");
+                List<Object> args = new ArrayList<>(List.of(me.workspaceId()));
+                for (String[] f : new String[][]{ { "projectId", "t.project_id" }, { "assigneeId", "t.assignee_id" }, { "status", "t.status" } }) {
+                    if (step.path(f[0]).asText("").isBlank()) continue;
+                    sql.append(" AND ").append(f[1]).append(" = ?");
+                    args.add(step.path(f[0]).asText());
+                }
+                boolean overdue = step.path("overdue").asBoolean();
+                if (overdue) { sql.append(" AND t.status <> 'Done' AND t.due_date LIKE '____-__-__' AND t.due_date < ?"); args.add(LocalDate.now(ZoneOffset.UTC).toString()); }
+                List<Map<String, Object>> rows = jdbc.queryForList(sql + " ORDER BY t.due_date LIMIT 60", args.toArray());
+                StringBuilder text = new StringBuilder(rows.size() + " matching tasks" + (rows.size() == 60 ? " (first 60)" : "") + "\n");
+                for (Map<String, Object> t : rows) text.append("- task:").append(t.get("id")).append(" · ").append(t.get("title")).append(" [").append(t.get("status")).append(", ").append(t.get("priority")).append("] in ").append(t.get("project"))
+                    .append(", due ").append(t.get("due_date")).append(", ").append(Objects.toString(t.get("assignee"), "unassigned")).append('\n');
+                // Padded so that even "0 matching tasks" is kept as evidence.
+                context.add("task list", "Tasks in this workspace, filtered by " + step + ". " + "Dates are due dates; compare them with today's date before calling anything late. An empty list means there are no such tasks. This list is complete unless it says otherwise.\n" + text, source("workspace", me.workspaceId(), overdue ? "Overdue tasks" : "Task list", "/tasks"), 6000);
+                return "Checked " + (overdue ? "overdue tasks" : "tasks") + " · " + rows.size() + " found";
+            }
+            case "health" -> {
+                context.add("workspace health", insights.asContext(me), source("workspace", me.workspaceId(), "Workspace health", "/"), 6000);
+                return "Checked project health and deadlines";
+            }
+            default -> { return null; }
+        }
+    }
+
+    /** Add one whole item the user is allowed to see. Returns its title, or null when there is no such item for them. */
+    private String open(CurrentUser me, Context context, String type, String id) {
+        String title, body, link;
+        switch (type) {
+            case "document", "latex" -> {
+                Map<String, Object> d = jdbc.queryForList("SELECT * FROM document WHERE id = ? AND workspace_id = ?", id, me.workspaceId()).stream().findFirst().orElse(null);
+                if (d == null || !com.zynckle.api.document.DocumentsController.canSee(d, me)) return null;
+                boolean latex = "latex".equals(d.get("type"));
+                type = latex ? "latex" : "document";
+                title = String.valueOf(d.get("title"));
+                body = latex ? text(d.get("content")) : TextTools.htmlToText(text(d.get("content")));
+                link = (latex ? "/latex?doc=" : "/documents?doc=") + id;
+            }
+            case "task" -> {
+                Map<String, Object> t = jdbc.queryForList("SELECT t.*, p.name AS project FROM task t JOIN project p ON p.id = t.project_id WHERE t.id = ? AND p.workspace_id = ?", id, me.workspaceId()).stream().findFirst().orElse(null);
+                if (t == null) return null;
+                title = String.valueOf(t.get("title"));
+                StringBuilder sb = new StringBuilder("Task: " + title + "\nProject: " + t.get("project") + "\nStatus: " + t.get("status") + "\nPriority: " + t.get("priority") + "\nDue: " + t.get("due_date") + "\n\n" + text(t.get("description")) + "\n\nComments:\n");
+                for (Map<String, Object> c : jdbc.queryForList("SELECT author_name, body FROM task_comment WHERE task_id = ? ORDER BY created_at DESC LIMIT 50", id)) sb.append("- ").append(c.get("author_name")).append(": ").append(text(c.get("body"))).append('\n');
+                body = sb.toString();
+                link = "/projects/" + t.get("project_id") + "?task=" + id;
+            }
+            case "code-file" -> {
+                Map<String, Object> f = jdbc.queryForList("SELECT path, storage_key, code_project_id FROM code_file WHERE id = ? AND workspace_id = ? AND is_binary = FALSE", id, me.workspaceId()).stream().findFirst().orElse(null);
+                if (f == null) return null;
+                title = String.valueOf(f.get("path"));
+                body = rag.readBlob(String.valueOf(f.get("storage_key")));
+                link = "/code/" + f.get("code_project_id") + "?file=" + id;
+            }
+            default -> { return null; }
+        }
+        return context.add(type + ": " + title, body, source(type, id, title, link), 9000) == 0 ? null : "“" + title + "”";
+    }
+
+    private static Map<String, String> reference(Context context, String mode) {
+        return Map.of("role", "system", "content", "Reference material for this request:\n" + String.join("\n\n", context.blocks) + (CITE_MODES.contains(mode) ? "\n\n" + Prompts.CITATION_RULES : ""));
     }
 
     /**
@@ -291,7 +430,7 @@ public class AssistantController {
     // ---- Request preparation ------------------------------------------------------------
 
     private record Prepared(String mode, AiClient.Resolved provider, List<Map<String, String>> messages, double temperature,
-                            String conversationId, List<Map<String, Object>> sources, String section, Map<String, Object> retrieval, boolean firstTurn) {}
+                            String conversationId, List<Map<String, Object>> sources, String section, Map<String, Object> retrieval, boolean firstTurn, Context research) {}
 
     private static String message(Map<String, Object> body) {
         Object value = body.get("message");
@@ -353,9 +492,12 @@ public class AssistantController {
             if (history.isEmpty()) throw new AiException(400, "Provide between 1 and 60 messages");
         }
 
-        String ragMode = List.of("off", "auto", "deep").contains(String.valueOf(body.get("rag"))) ? String.valueOf(body.get("rag")) : "auto";
+        String ragMode = List.of("off", "auto", "deep", "agent").contains(String.valueOf(body.get("rag"))) ? String.valueOf(body.get("rag")) : "auto";
         Map<String, Object> retrieval = null;
-        if (!"off".equals(ragMode) && CITE_MODES.contains(mode)) {
+        // Research runs later, inside the response, so its steps can be shown as they happen.
+        boolean research = "agent".equals(ragMode) && CITE_MODES.contains(mode);
+        if (research) retrieval = new LinkedHashMap<>(Map.of("rag", ragMode, "mode", "research"));
+        else if (!"off".equals(ragMode) && CITE_MODES.contains(mode)) {
             List<String> queries = new ArrayList<>();
             if ("deep".equals(ragMode)) queries.addAll(planQueries(provider, history));
             queries.addAll(autoQueries(history));
@@ -364,16 +506,14 @@ public class AssistantController {
 
         List<Map<String, String>> messages = new ArrayList<>();
         messages.add(Map.of("role", "system", "content", Prompts.MODES.get(mode) + "\n\nToday is " + LocalDate.now(ZoneOffset.UTC) + ". The user is " + me.name() + " in workspace \"" + me.workspaceName() + "\"."));
-        if (!context.blocks.isEmpty()) {
-            messages.add(Map.of("role", "system", "content", "Reference material for this request:\n" + String.join("\n\n", context.blocks) + (CITE_MODES.contains(mode) ? "\n\n" + Prompts.CITATION_RULES : "")));
-        }
+        if (!research && !context.blocks.isEmpty()) messages.add(reference(context, mode));
         // Viewers cannot change anything, so they are never offered actions.
         if (("general".equals(mode) || "meeting".equals(mode)) && me.canEdit() && !Boolean.FALSE.equals(body.get("actions"))) {
             messages.add(Map.of("role", "system", "content", Prompts.ACTIONS + "\n\n" + workspaceIndex(me)));
         }
         messages.addAll(history);
         double temperature = "planner".equals(mode) || "components".equals(section) ? 0.2 : "review".equals(mode) || "docs".equals(mode) ? 0.25 : 0.4;
-        return new Prepared(mode, provider, messages, temperature, conversationId, context.sources, section, retrieval, firstTurn);
+        return new Prepared(mode, provider, messages, temperature, conversationId, context.sources, section, retrieval, firstTurn, research ? context : null);
     }
 
     // ---- Endpoints -----------------------------------------------------------------------
@@ -385,6 +525,7 @@ public class AssistantController {
     public Map<String, Object> chat(CurrentUser me, @RequestBody Map<String, Object> body) {
         checkLimits(me);
         Prepared prepared = prepare(me, body);
+        if (prepared.research() != null) research(me, prepared, step -> { }, () -> false);
         String text = ai.complete(prepared.provider(), prepared.messages(), prepared.temperature(), 2400, Duration.ofSeconds(120));
         if (prepared.conversationId() != null && !text.isEmpty()) {
             conversations.addMessage(prepared.conversationId(), "assistant", text, prepared.provider().label(), prepared.provider().model(), prepared.sources(), prepared.retrieval());
@@ -399,7 +540,7 @@ public class AssistantController {
         return out;
     }
 
-    /** Server-sent events: meta → many delta frames → done (or error). */
+    /** Server-sent events: research steps, if any → meta → many delta frames → done (or error). */
     @PostMapping("/stream")
     public ResponseEntity<StreamingResponseBody> stream(CurrentUser me, @RequestBody Map<String, Object> body) {
         checkLimits(me);
@@ -407,6 +548,7 @@ public class AssistantController {
         StreamingResponseBody stream = out -> {
             AtomicBoolean closed = new AtomicBoolean(false);
             StringBuilder text = new StringBuilder();
+            if (prepared.research() != null) research(me, prepared, step -> send(out, "step", Map.of("text", step), closed), closed::get);
             Map<String, Object> meta = new LinkedHashMap<>();
             meta.put("conversationId", prepared.conversationId());
             meta.put("provider", prepared.provider().label());

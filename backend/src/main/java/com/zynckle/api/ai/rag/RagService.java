@@ -182,7 +182,8 @@ public class RagService {
         return list;
     }
 
-    private String readBlob(String key) {
+    /** Text of a stored file, or empty when it is binary or missing. */
+    public String readBlob(String key) {
         try {
             byte[] bytes = blobs.get(key);
             for (int i = 0; i < Math.min(bytes.length, 8000); i++) if (bytes[i] == 0) return "";

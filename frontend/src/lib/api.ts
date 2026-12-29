@@ -72,11 +72,11 @@ export function uploadWithProgress<T>(path: string, file: Blob, headers: Record<
 }
 
 export type Source = { n?: number; type: string; id: string; label: string; location?: string | null; link?: string | null; snippet?: string; score?: number; retrieved?: boolean };
-export type Retrieval = { rag: 'auto' | 'deep'; mode: 'hybrid' | 'lexical'; queries: string[]; tookMs: number; passages: number; indexed: { chunks: number; sources: number } };
+export type Retrieval = { rag: 'auto' | 'deep' | 'agent'; mode: 'hybrid' | 'lexical' | 'research'; steps?: string[]; queries: string[]; tookMs: number; passages: number; indexed: { chunks: number; sources: number } };
 export type StreamMeta = { conversationId: string | null; provider: string; providerId: string; model: string; sources: Source[]; mode: string; section?: string | null; retrieval?: Retrieval | null };
 
 /** POST to the SSE endpoint and surface meta / delta / done / error frames. */
-export async function streamAI(body: Record<string, unknown>, handlers: { onMeta?: (meta: StreamMeta) => void; onDelta: (text: string) => void; signal?: AbortSignal }): Promise<{ messageId: string | null }> {
+export async function streamAI(body: Record<string, unknown>, handlers: { onMeta?: (meta: StreamMeta) => void; onStep?: (text: string) => void; onDelta: (text: string) => void; signal?: AbortSignal }): Promise<{ messageId: string | null }> {
   try {
     const response = await fetch('/api/ai/stream', {
       method: 'POST', signal: handlers.signal,
@@ -106,6 +106,7 @@ export async function streamAI(body: Record<string, unknown>, handlers: { onMeta
         if (!event || !raw) continue;
         const data = JSON.parse(raw);
         if (event === 'meta') handlers.onMeta?.(data);
+        else if (event === 'step') handlers.onStep?.(data.text);
         else if (event === 'delta') handlers.onDelta(data.text);
         else if (event === 'done') result = data;
         else if (event === 'error') throw new ApiError(data.error, data.status || 502);

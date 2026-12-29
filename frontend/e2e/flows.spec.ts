@@ -121,3 +121,13 @@ test('the app fits a phone screen without sideways scrolling @phone', async ({ p
     expect(overflow, `horizontal overflow on ${path}`).toBeLessThanOrEqual(1);
   }
 });
+
+test('the assistant offers Research mode and the page is accessible', async ({ page }) => {
+  const account = await (await apiPost(page, '/api/auth/register', { name: 'Researcher', email: `ai-${unique()}@example.test`, password: 'correct-horse-42!' })).json();
+  await page.addInitScript(id => { localStorage.setItem('zynckle-token', 'cookie'); localStorage.setItem(`zynckle-tour-done-${id}`, 'yes'); }, account.user.id);
+  await page.goto('/ai');
+  const research = page.getByRole('radio', { name: 'Research' });
+  await research.click({ timeout: 60_000 });
+  await expect(research).toHaveAttribute('aria-checked', 'true');
+  await expectAccessible(page, 'Zynckle AI');
+});

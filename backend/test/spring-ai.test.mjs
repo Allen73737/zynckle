@@ -15,6 +15,8 @@ const jar = resolve(import.meta.dirname, '..', 'target', 'zynckle-api-0.1.0.jar'
 const skip = existsSync(jar) ? false : 'target/zynckle-api-0.1.0.jar not built';
 
 const requests = { chat: [] };
+/** Research mode: what the mock planner asks for, one entry per round. */
+let researchPlan = [];
 const DIMS = 64;
 const fakeEmbedding = text => {
   const v = new Array(DIMS).fill(0);
@@ -44,6 +46,7 @@ const mock = createServer((req, res) => {
     requests.chat.push(body);
     const system = body.messages[0].content;
     const answer = system.includes('rewrite a user') ? '{"standalone":"How do refunds settle?","queries":["refund settlement window","ledger reversal"]}'
+      : system.includes('You plan research') ? JSON.stringify({ steps: researchPlan.shift() || [] })
       : system.includes('You rank search results') ? rankRefundsFirst(body.messages[1].content)
       : 'Refunds settle within five business days [1].';
     res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -109,15 +112,18 @@ const register = async (key, name) => {
   return (users[key] = { token: r.data.token, id: r.data.user.id, adopted: r.data.adoptedExistingWorkspace });
 };
 
-test('accounts: sign-in is required, passwords are checked, first account adopts existing data', { skip }, async () => {
+test('accounts: sign-in is required, passwords are checked, new accounts start empty', { skip }, async () => {
   assert.equal((await api('/api/projects', { token: null })).status, 401);
   assert.equal((await api('/api/projects', { token: 'forged-token' })).status, 401);
   assert.equal((await api('/api/auth/register', { method: 'POST', token: null, body: { name: 'X', email: 'bad', password: 'short' } })).status, 400);
   const ada = await register('ada', 'Ada Lovelace');
-  assert.equal(ada.adopted, true);
-  const projects = await api('/api/projects');
-  assert.ok(projects.data.some(p => p.name === 'Zynckle Core Studio'), 'seeded data stays with the first account');
-  const core = projects.data.find(p => p.name === 'Zynckle Core Studio');
+  assert.equal(ada.adopted, false);
+  assert.deepEqual((await api('/api/projects')).data, [], 'no demo data is seeded');
+  for (const [name, ...tasks] of [['Zynckle Core Studio', ['Navigation polish', 'Done'], ['Persistence layer migration', 'In progress']], ['Compiler and previews', ['Live PDF preview', 'To do']]]) {
+    const p = (await api('/api/projects', { method: 'POST', body: { name } })).data;
+    for (const [title, status] of tasks) assert.equal((await api(`/api/projects/${p.id}/tasks`, { method: 'POST', body: { title, status } })).status, 201);
+  }
+  const core = (await api('/api/projects')).data.find(p => p.name === 'Zynckle Core Studio');
   assert.equal(core.progress, 50, 'progress is computed from tasks (1 of 2 done)');
   assert.equal((await api('/api/auth/register', { method: 'POST', token: null, body: { name: 'Ada', email: 'ada@example.com', password: 'correct-horse-1' } })).status, 409);
   assert.equal((await api('/api/auth/login', { method: 'POST', token: null, body: { email: 'ada@example.com', password: 'wrong-password-1' } })).status, 401);
@@ -215,7 +221,7 @@ test('status reports the configured provider honestly', { skip }, async () => {
   assert.equal(status.data.providers.find(p => p.id === 'groq').configured, false);
 });
 
-test('knowledge index covers seeded and new content with hybrid ranking', { skip }, async () => {
+test('knowledge index covers projects, tasks and documents with hybrid ranking', { skip }, async () => {
   await api('/api/documents', { method: 'POST', body: { title: 'Refund policy', content: '<h1>Payments</h1><h2>Refunds</h2><p>Refunds settle within five business days through a ledger reversal.</p>', type: 'rich-text' } });
   const status = await api('/api/ai/knowledge/reindex', { method: 'POST', body: { wait: true } });
   assert.equal(status.data.engine, 'spring-boot');
@@ -310,4 +316,34 @@ test('deep mode plans queries; off mode sends no passages; errors are honest', {
   assert.equal(bad.status, 400);
   assert.match(bad.data.error, /between 1 and 60/);
   assert.equal((await api('/api/ai/conversations/nope')).status, 404);
+});
+
+test('research mode works in rounds, streams its steps, and never opens what the user cannot see', { skip }, async () => {
+  const doc = async (title, content, visibility) => (await api('/api/documents', { method: 'POST', body: { title, content, type: 'rich-text', visibility } })).data.id;
+  const runbook = await doc('Incident runbook', `<p>${'Background. '.repeat(200)}Escalate to the duty officer after nine minutes.</p>`);
+  const hidden = await doc('Salary review', '<p>Confidential figures</p>', 'private');
+  const ask = async token => {
+    requests.chat.length = 0;
+    return frames((await api('/api/ai/stream', { method: 'POST', token, body: { rag: 'agent', messages: [{ role: 'user', content: 'When do we escalate incidents?' }] } })).data);
+  };
+
+  researchPlan = [[{ tool: 'search', query: 'incident escalation' }, { tool: 'tasks', overdue: true }], [{ tool: 'read', id: `document:${runbook}` }, { tool: 'nonsense' }]];
+  const events = await ask();
+  assert.deepEqual(events.filter(e => e.event === 'step').map(e => e.data.text.replace(/ · .*/, '')), ['Searched “incident escalation”', 'Checked overdue tasks', 'Read “Incident runbook”']);
+  const meta = events.find(e => e.event === 'meta').data;
+  assert.equal(meta.retrieval.rag, 'agent');
+  assert.equal(meta.retrieval.steps.length, 3);
+  assert.ok(meta.sources.every(s => s.retrieved), 'nothing here was selected by the user');
+  assert.equal(requests.chat.length, 4, 'three planning rounds (the last finds nothing to do), then the answer');
+  assert.match(requests.chat[1].messages[1].content, /Found so far:[^]*Incident runbook/, 'each round sees earlier findings');
+  assert.match(requests.chat.at(-1).messages.map(m => m.content).join('\n'), /duty officer after nine minutes/, 'the whole document reaches the answer');
+
+  // Bob is a member, but the document is private to Ada; Ada herself can use it.
+  const steal = () => [[{ tool: 'read', id: `document:${hidden}` }]];
+  researchPlan = steal();
+  await ask(users.bob.token);
+  assert.ok(!JSON.stringify(requests.chat).includes('Confidential figures'));
+  researchPlan = steal();
+  await ask();
+  assert.ok(JSON.stringify(requests.chat).includes('Confidential figures'));
 });
