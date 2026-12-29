@@ -12,7 +12,7 @@ import { Projects, ProjectDetail, Tasks, TaskDrawer, type Project, type Task } f
 import type { Account } from './SettingsStudio';
 import { api, ApiError, errorMessage, formatBytes, markSignedIn, streamAI, upgradeLegacySession } from './lib/api';
 import { useRealtime, useRealtimeEvent, sendPresence } from './lib/realtime';
-import { desktopNotify } from './lib/desktopNotify';
+import { desktopNotify, syncPush } from './lib/desktopNotify';
 import './studio.css';
 import './signature.css';
 import './features.css';
@@ -177,6 +177,8 @@ export default function App() {
   const loadWorkspaceRef = useRef(loadWorkspace);
   loadWorkspaceRef.current = loadWorkspace;
   useEffect(() => { loadWorkspace(); }, [loadWorkspace]);
+
+  useEffect(() => { if (loaded) syncPush(); }, [loaded]);
 
   // First-run tour, once per account in this browser.
   useEffect(() => {

@@ -12,9 +12,26 @@ import java.util.*;
 @RequestMapping("/api")
 public class NotificationController {
     private final JdbcTemplate jdbc;
+    private final WebPush push;
 
-    public NotificationController(JdbcTemplate jdbc) {
+    public NotificationController(JdbcTemplate jdbc, WebPush push) {
         this.jdbc = jdbc;
+        this.push = push;
+    }
+
+    @GetMapping("/push/key")
+    public Map<String, Object> pushKey(CurrentUser me) { return Map.of("publicKey", push.publicKey()); }
+
+    @PostMapping("/push/subscriptions")
+    public Map<String, Object> subscribe(CurrentUser me, @RequestBody Map<String, Object> body) {
+        push.subscribe(me, Objects.toString(body.get("endpoint"), ""), Objects.toString(body.get("p256dh"), ""), Objects.toString(body.get("auth"), ""));
+        return Map.of("subscribed", true);
+    }
+
+    @DeleteMapping("/push/subscriptions")
+    public Map<String, Object> unsubscribe(CurrentUser me, @RequestBody Map<String, Object> body) {
+        push.unsubscribe(me, Objects.toString(body.get("endpoint"), ""));
+        return Map.of("subscribed", false);
     }
 
     @GetMapping("/notifications")

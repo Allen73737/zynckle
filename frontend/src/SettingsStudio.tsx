@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Bell, Bot, Download, HardDrive, Info, KeyRound, Laptop, Monitor, Moon, Palette, Plug, Save, Shield, Sun, Trash2, User, Users, MailCheck, ScrollText, ArrowRight } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { api, errorMessage, formatBytes, timeAgo } from './lib/api';
-import { desktopEnabled, desktopSupported, setDesktopNotifications } from './lib/desktopNotify';
+import { desktopState, setDesktopNotifications } from './lib/desktopNotify';
 import { ActivityFeed, type ActivityItem } from './ProjectViews';
 import { PLATFORM_TOPICS } from './AboutStudio';
 
@@ -185,10 +185,10 @@ export default function SettingsStudio({ account, workspace, workspaceId, worksp
 
 /** Opt-in desktop notifications in this browser (asks the browser for permission on first use). */
 function DesktopNotificationsToggle() {
-  const [state, setState] = useState(() => !desktopSupported() ? 'unsupported' : desktopEnabled() ? 'on' : (typeof Notification !== 'undefined' && Notification.permission === 'denied') ? 'denied' : 'off');
+  const [state, setState] = useState(desktopState);
   const change = async (on: boolean) => setState(await setDesktopNotifications(on));
   return <div className="zy-desktop-notify">
-    <label className="zy-toggle"><span>Desktop notifications in this browser<small>{state === 'unsupported' ? 'This browser does not support notifications.' : state === 'denied' ? 'Blocked in the browser’s site settings. Allow notifications for this site, then try again.' : 'Shown when something needs you while Zynckle is open in another tab.'}</small></span>
-      <input type="checkbox" role="switch" checked={state === 'on'} disabled={state === 'unsupported'} onChange={e => change(e.target.checked)}/><i aria-hidden="true"/></label>
+    <label className="zy-toggle"><span>Desktop notifications in this browser<small>{state === 'unsupported' ? 'This browser does not support notifications.' : state === 'denied' ? 'Blocked in the browser’s site settings. Allow notifications for this site, then try again.' : state === 'on' ? 'Shown while Zynckle is open in another tab. This browser could not set up push for when it is closed.' : 'Mentions, assignments and deadlines reach you even when Zynckle is closed.'}</small></span>
+      <input type="checkbox" role="switch" checked={state === 'on' || state === 'push'} disabled={state === 'unsupported'} onChange={e => change(e.target.checked)}/><i aria-hidden="true"/></label>
   </div>;
 }

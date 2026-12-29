@@ -30,7 +30,10 @@ public class WorkspaceController {
     private final Activity activity;
     private final Mailer mailer;
 
-    public WorkspaceController(JdbcTemplate jdbc, AuthService auth, Activity activity, Mailer mailer) {
+    private final com.zynckle.api.notification.WebPush push;
+
+    public WorkspaceController(JdbcTemplate jdbc, AuthService auth, Activity activity, Mailer mailer, com.zynckle.api.notification.WebPush push) {
+        this.push = push;
         this.mailer = mailer;
         this.jdbc = jdbc;
         this.auth = auth;
@@ -219,6 +222,7 @@ public class WorkspaceController {
         if (!existing.isEmpty()) {
             jdbc.update("INSERT INTO notification (id, user_id, workspace_id, kind, title, body, link) VALUES (?, ?, ?, 'invite', ?, ?, ?)",
                 UUID.randomUUID().toString(), existing.get(0), me.workspaceId(), "Invitation to join " + me.workspaceName(), me.name() + " invited you as " + role.toLowerCase() + ".", inviteUrl);
+            push.send(existing.get(0), id, "Invitation to join " + me.workspaceName(), me.name() + " invited you as " + role.toLowerCase() + ".", inviteUrl);
         }
         activity.log(me, "invited", "invite", email, true, null);
         log.info("[zynckle] Invite for {}: {}{}", email, auth.publicUrl(), inviteUrl);

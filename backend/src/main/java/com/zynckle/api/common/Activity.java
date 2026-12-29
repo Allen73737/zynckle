@@ -2,6 +2,7 @@ package com.zynckle.api.common;
 
 import com.zynckle.api.integration.Mailer;
 import com.zynckle.api.integration.SlackNotifier;
+import com.zynckle.api.notification.WebPush;
 import com.zynckle.api.realtime.RealtimeHub;
 import com.zynckle.api.security.CurrentUser;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -20,10 +21,12 @@ public class Activity {
     private final RealtimeHub hub;
     private final SlackNotifier slack;
     private final Mailer mailer;
+    private final WebPush push;
     /** Notification kinds worth an email; the rest stay in-app. */
     private static final java.util.Set<String> EMAIL_KINDS = java.util.Set.of("mention", "task", "deadline", "invite", "team");
 
-    public Activity(JdbcTemplate jdbc, RealtimeHub hub, SlackNotifier slack, Mailer mailer) {
+    public Activity(JdbcTemplate jdbc, RealtimeHub hub, SlackNotifier slack, Mailer mailer, WebPush push) {
+        this.push = push;
         this.jdbc = jdbc;
         this.hub = hub;
         this.slack = slack;
@@ -61,6 +64,7 @@ public class Activity {
             n.put("id", id); n.put("kind", kind); n.put("title", cut(title, 240)); n.put("body", cut(body, 4000));
             n.put("link", link == null ? "" : link); n.put("read", false); n.put("createdAt", Instant.now().toString()); n.put("workspace", me.workspaceName());
             hub.toUser(userId, "notification", n);
+            push.send(userId, id, title, body, link);
             if (EMAIL_KINDS.contains(kind) && mailer.configured()) {
                 String email = jdbc.queryForList("SELECT email FROM app_user WHERE id = ?", String.class, userId).stream().findFirst().orElse(null);
                 mailer.send(email, cut(title, 200), cut(body, 2000) + (link == null || link.isBlank() ? "" : "\n\nOpen in Zynckle: " + mailer.link(link)));
