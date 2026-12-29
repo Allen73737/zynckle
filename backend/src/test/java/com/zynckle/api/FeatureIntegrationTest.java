@@ -61,6 +61,23 @@ class FeatureIntegrationTest extends ApiTestSupport {
     }
 
     @Test
+    void codeProjectPreviewsCanBeSharedPubliclyInASandbox() throws Exception {
+        String code = ok(as(owner, "POST", "/api/code-projects", "{\"name\":\"Landing\"}")).get("id").asText();
+        ok(send("POST", "/api/code-projects/" + code + "/files", "<h1>Hello site</h1>", "Cookie", owner.cookie(), "X-Zynckle-Request", "1", "x-file-path", "index.html"));
+        String id = ok(as(owner, "POST", "/api/previews", "{\"title\":\"Landing\",\"kind\":\"code-site\",\"codeProjectId\":\"" + code + "\"}")).get("id").asText();
+        JsonNode link = ok(as(owner, "POST", "/api/previews/" + id + "/share-links", "{}"));
+        String site = ok(send("GET", "/api/public" + link.get("url").asText(), null)).get("url").asText();
+        assertTrue(site.startsWith("/sites/"), site);
+        HttpResponse<String> page = send("GET", site, null);
+        assertEquals(200, page.statusCode());
+        assertTrue(page.body().contains("Hello site"));
+        String csp = page.headers().firstValue("Content-Security-Policy").orElse("");
+        assertTrue(csp.startsWith("sandbox") && !csp.contains("allow-same-origin"), "a public site must stay in an opaque origin: " + csp);
+        ok(as(owner, "DELETE", "/api/share-links/" + link.get("id").asText(), null));
+        assertEquals(404, send("GET", "/api/public" + link.get("url").asText(), null).statusCode());
+    }
+
+    @Test
     void deletingAPreviewRemovesItsLinks() throws Exception {
         String id = preview("Temporary");
         String url = ok(as(owner, "POST", "/api/previews/" + id + "/share-links", "{}")).get("url").asText();

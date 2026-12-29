@@ -439,6 +439,11 @@ public class CodeController {
     @GetMapping("/api/code-projects/{id}/site")
     public Map<String, Object> site(CurrentUser me, @PathVariable String id) {
         project(me, id);
+        return siteLink(id);
+    }
+
+    /** A one-hour signed link to a code project's index.html (no access check: callers do that). */
+    public Map<String, Object> siteLink(String id) {
         String entry = jdbc.queryForList("SELECT path FROM code_file WHERE code_project_id = ?", String.class, id).stream()
             .filter(p -> p.matches("(?i)(.*/)?index\\.html?")).min(Comparator.comparingInt(p -> p.split("/").length))
             .orElseThrow(() -> new ApiException(404, "Add an index.html file to preview this project as a static site"));

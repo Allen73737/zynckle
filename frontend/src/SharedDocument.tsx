@@ -46,7 +46,7 @@ export default function SharedDocument({ token }: { token: string }) {
           <div className="zy-shared-frame-wrap">
             {/* Sandboxed: the site runs, but cannot reach this page or its storage. */}
             <iframe className="zy-shared-frame" style={VIEWPORTS[viewport].width ? { width: VIEWPORTS[viewport].width } : undefined}
-              src={item.url} title={item.title} sandbox="allow-scripts allow-forms allow-popups allow-same-origin" referrerPolicy="no-referrer" loading="lazy"/>
+              src={item.url} title={item.title} sandbox={item.url.startsWith('/sites/') ? 'allow-scripts allow-forms allow-popups' : 'allow-scripts allow-forms allow-popups allow-same-origin'} referrerPolicy="no-referrer" loading="lazy"/>
           </div>
           <p className="zy-muted-note">Blank frame? Some sites refuse to be shown inside other pages. Use “Open the site” instead.</p>
         </article>

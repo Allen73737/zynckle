@@ -60,9 +60,9 @@ function PublicLinks({ base, disabledReason, canEdit, noun }: { base: string; di
  * Sharing for any workspace item: visible to the whole workspace, or private to the
  * owner plus selected members. The backend enforces the same rule on every read.
  */
-export default function ShareDialog({ title, visibility, shared, ownerId, onClose, onSave, linksBase, linksNoun = 'document', linksBlocked = '', canEdit = true }: {
+export default function ShareDialog({ title, visibility, shared, ownerId, onClose, onSave, linksBase, linksNoun = 'document', canEdit = true }: {
   title: string; visibility: 'workspace' | 'private'; shared: string[]; ownerId?: string; canEdit?: boolean;
-  /** e.g. /api/documents/<id>: enables the public-link section. */ linksBase?: string; linksNoun?: string; linksBlocked?: string;
+  /** e.g. /api/documents/<id>: enables the public-link section. */ linksBase?: string; linksNoun?: string;
   onClose: () => void; onSave: (value: { visibility: 'workspace' | 'private'; shared: string[] }) => Promise<void>;
 }) {
   const [members, setMembers] = useState<Member[]>([]);
@@ -85,7 +85,7 @@ export default function ShareDialog({ title, visibility, shared, ownerId, onClos
         <button type="button" role="radio" aria-checked={mode === 'private'} className={mode === 'private' ? 'active' : ''} onClick={() => setMode('private')}><Lock size={16}/><span><strong>Only people I choose</strong><small>Private to the owner and selected members.</small></span></button>
       </div>
       {mode === 'private' && <div className="zy-share-people"><div className="eyebrow">SHARE WITH</div>{members.length ? members.map(m => <label key={m.id} className="zy-check"><input type="checkbox" checked={picked.includes(m.id)} onChange={() => setPicked(p => p.includes(m.id) ? p.filter(x => x !== m.id) : [...p, m.id])}/><span className="avatar avatar-self">{m.avatar}</span><span><strong>{m.name}</strong><small>{m.email} · {m.role?.toLowerCase()}</small></span></label>) : <p className="zy-muted-note">No other members yet. Invite people from Team.</p>}</div>}
-      {linksBase && <PublicLinks base={linksBase} noun={linksNoun} canEdit={canEdit} disabledReason={linksBlocked || (visibility !== 'workspace' ? `Save this ${linksNoun} as visible to the workspace before creating a public link.` : '')}/>}
+      {linksBase && <PublicLinks base={linksBase} noun={linksNoun} canEdit={canEdit} disabledReason={visibility !== 'workspace' ? `Save this ${linksNoun} as visible to the workspace before creating a public link.` : ''}/>}
       {error && <p className="auth-error" role="alert">{error}</p>}
       <div className="modal-actions"><button type="button" className="button-secondary" onClick={onClose}>Cancel</button><button className="button-primary" disabled={busy}><Save size={14}/> {busy ? 'Saving…' : 'Save access'}</button></div>
     </form>

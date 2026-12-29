@@ -27,8 +27,10 @@ public class ShareController {
     private final AuthService auth;
     private final Activity activity;
     private final RateLimiter limiter;
+    private final com.zynckle.api.code.CodeController code;
 
-    public ShareController(JdbcTemplate jdbc, AuthService auth, Activity activity, RateLimiter limiter) {
+    public ShareController(JdbcTemplate jdbc, AuthService auth, Activity activity, RateLimiter limiter, com.zynckle.api.code.CodeController code) {
+        this.code = code;
         this.jdbc = jdbc;
         this.auth = auth;
         this.activity = activity;
@@ -99,7 +101,6 @@ public class ShareController {
         me.requireEdit();
         Map<String, Object> p = preview(me, id);
         if ("private".equals(p.get("visibility"))) throw new ApiException(409, "Make the preview visible to the workspace before sharing it publicly");
-        if ("code-site".equals(p.get("kind"))) throw new ApiException(409, "Code-project previews are only available to signed-in members. Share the deployed URL instead.");
         Map<String, Object> out = createLink(me, null, id, expiryDays(body));
         activity.log(me, "created a public link for", "preview", String.valueOf(p.get("title")), true, null);
         return ResponseEntity.status(201).body(out);
@@ -126,12 +127,14 @@ public class ShareController {
         if (link.get("preview_id") != null) {
             Map<String, Object> p = jdbc.queryForList("SELECT p.*, w.name AS workspace_name FROM website_preview p JOIN workspace w ON w.id = p.workspace_id WHERE p.id = ?", link.get("preview_id"))
                 .stream().findFirst().orElseThrow(() -> new ApiException(404, "The shared preview no longer exists"));
-            if ("private".equals(p.get("visibility")) || "code-site".equals(p.get("kind"))) throw new ApiException(404, "This link is invalid or was revoked");
+            if ("private".equals(p.get("visibility"))) throw new ApiException(404, "This link is invalid or was revoked");
             jdbc.update("UPDATE share_link SET views = views + 1 WHERE id = ?", link.get("id"));
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("kind", "preview");
             out.put("title", p.get("title"));
-            out.put("url", p.get("url"));
+            // Code-project sites get a fresh one-hour signed /sites link per visit: revoking the share link stops new ones.
+            // The site is served sandboxed (opaque origin), so it cannot reach the API or anyone's session.
+            out.put("url", "code-site".equals(p.get("kind")) && p.get("code_project_id") != null ? code.siteLink(String.valueOf(p.get("code_project_id"))).get("url") : p.get("url"));
             out.put("description", p.get("description"));
             out.put("workspace", p.get("workspace_name"));
             out.put("updated", p.get("created_at") instanceof Timestamp t ? t.toInstant().toString() : null);
