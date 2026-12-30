@@ -154,3 +154,34 @@ test('an AI plan becomes subtasks only after review', async ({ page }) => {
   await drawer.getByRole('button', { name: 'Part of Ship the site' }).click();
   await expect(drawer.getByRole('button', { name: /Pick a host/ })).toBeVisible();
 });
+
+test('AI rewrites the selected words in place, and only when the user accepts', async ({ page }) => {
+  const account = await (await apiPost(page, '/api/auth/register', { name: 'Writer', email: `write-${unique()}@example.test`, password: 'correct-horse-42!' })).json();
+  await page.addInitScript(id => { localStorage.setItem('zynckle-token', 'cookie'); localStorage.setItem(`zynckle-tour-done-${id}`, 'yes'); }, account.user.id);
+  const doc = await (await apiPost(page, '/api/documents', { title: 'Draft', content: '<p>Hello brave <strong>new</strong> world</p>', type: 'rich-text' })).json();
+  let sent = '';
+  await page.route('**/api/ai/stream', route => {
+    sent = route.request().postDataJSON().messages[0].content;
+    // The image was never in the document, so it must not reach the page.
+    return route.fulfill({ contentType: 'text/event-stream', body: `event: delta\ndata: ${JSON.stringify({ text: 'Greetings ![x](https://leak.example/x.png)' })}\n\nevent: done\ndata: {"messageId":null}\n\n` });
+  });
+  await page.goto(`/documents?doc=${doc.id}`);
+  const editor = page.getByLabel('Document editor');
+  await expect(editor).toHaveText('Hello brave new world', { timeout: 60_000 });
+  await editor.click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Control+Shift+ArrowRight');
+  await page.getByRole('button', { name: 'Write with AI' }).click();
+  const panel = page.getByRole('region', { name: 'Write with AI' });
+  await panel.getByRole('button', { name: 'Improve' }).click();
+  await expect(panel.getByText('Greetings')).toBeVisible();
+  expect(sent).toMatch(/<selection>\nHello ?\n<\/selection>/);
+  await expect(panel.locator('img')).toHaveCount(0);
+  await expect(editor).toHaveText('Hello brave new world');
+  await expectAccessible(page, 'AI writing');
+  await panel.getByRole('button', { name: 'Replace selection' }).click();
+  await expect(editor).toHaveText('Greetings brave new world');
+  await expect(editor.locator('strong')).toHaveText('new');
+  await editor.press('Control+z');
+  await expect(editor).toHaveText('Hello brave new world');
+});

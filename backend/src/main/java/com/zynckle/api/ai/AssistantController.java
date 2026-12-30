@@ -499,7 +499,7 @@ public class AssistantController {
         // Research runs later, inside the response, so its steps can be shown as they happen.
         boolean research = "agent".equals(ragMode) && CITE_MODES.contains(mode);
         if (research) retrieval = new LinkedHashMap<>(Map.of("rag", ragMode, "mode", "research"));
-        else if (!"off".equals(ragMode) && CITE_MODES.contains(mode)) {
+        else if (!"off".equals(ragMode) && (CITE_MODES.contains(mode) || "write".equals(mode))) {
             List<String> queries = new ArrayList<>();
             if ("deep".equals(ragMode)) queries.addAll(planQueries(provider, history));
             queries.addAll(autoQueries(history));

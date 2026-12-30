@@ -383,3 +383,18 @@ test('task planning proposes checked subtasks from real evidence and saves nothi
   assert.equal((await plan(users.bob.token)).status, 403);
   assert.equal((await plan(users.eve.token)).status, 404);
 });
+
+test('writing in the editor uses workspace knowledge but never citation markers or actions', { skip }, async () => {
+  requests.chat.length = 0;
+  const write = rag => api('/api/ai/stream', { method: 'POST', body: { mode: 'write', rag, messages: [{ role: 'user', content: 'Instruction: write about the refund policy' }] } });
+  const events = frames((await write('auto')).data);
+  assert.ok(events.some(e => e.event === 'delta'));
+  const [{ messages }] = requests.chat;
+  assert.match(messages[0].content, /writing assistant inside a document editor/);
+  const system = messages.filter(m => m.role === 'system').map(m => m.content).join('\n');
+  assert.match(system, /Refund policy/);
+  assert.doesNotMatch(system, /bracketed numbers|zynckle-actions/);
+  requests.chat.length = 0;
+  await write('off');
+  assert.ok(!JSON.stringify(requests.chat).includes('Refund policy'));
+});

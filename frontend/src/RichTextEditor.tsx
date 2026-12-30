@@ -7,8 +7,9 @@ import Collaboration from '@tiptap/extension-collaboration';
 import CollaborationCaret from '@tiptap/extension-collaboration-caret';
 import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
-import { Bold, Code2, Columns3, Heading1, Heading2, Heading3, ImagePlus, Info, Italic, Link2, List, ListChecks, ListOrdered, Minus, Quote, Redo2, Rows3, Sigma, Strikethrough, Table2, Trash2, Underline, Undo2 } from 'lucide-react';
+import { Bold, Code2, Columns3, Heading1, Heading2, Heading3, ImagePlus, Info, Italic, Link2, List, ListChecks, ListOrdered, Minus, Quote, Redo2, Rows3, Sigma, Sparkles, Strikethrough, Table2, Trash2, Underline, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { WriteWithAI } from './WriteWithAI';
 import './rich-text.css';
 
 function escapeHtml(value: string) {
@@ -60,6 +61,7 @@ export default function RichTextEditor({ value, onChange, collab, onPeers, onFal
   const selectionRef = useRef(onSelectionText);
   selectionRef.current = onSelectionText;
   const [synced, setSynced] = useState(!collab);
+  const [writing, setWriting] = useState(false);
   const [session, setSession] = useState<{ ydoc: Y.Doc; provider: WebsocketProvider } | null>(null);
   // The provider is owned by an effect so React's mount/unmount cycles never leave it destroyed.
   useEffect(() => {
@@ -128,6 +130,8 @@ export default function RichTextEditor({ value, onChange, collab, onPeers, onFal
   const inTable = editor.isActive('table');
   return <div className={`rich-text-editor${synced ? '' : ' zy-syncing'}`}>
     {!readOnly && <div className="rich-text-toolbar" role="toolbar" aria-label="Text formatting">
+      <button type="button" className="zy-write-toggle" aria-expanded={writing} onMouseDown={e => e.preventDefault()} onClick={() => setWriting(w => !w)}><Sparkles size={14}/> Write with AI</button>
+      <i aria-hidden="true" />
       <Tool editor={editor} label="Bold (Ctrl+B)" active={editor.isActive('bold')} onClick={e => e.chain().focus().toggleBold().run()}><Bold size={15}/></Tool>
       <Tool editor={editor} label="Italic (Ctrl+I)" active={editor.isActive('italic')} onClick={e => e.chain().focus().toggleItalic().run()}><Italic size={15}/></Tool>
       <Tool editor={editor} label="Underline (Ctrl+U)" active={editor.isActive('underline')} onClick={e => e.chain().focus().toggleUnderline().run()}><Underline size={15}/></Tool>
@@ -158,6 +162,7 @@ export default function RichTextEditor({ value, onChange, collab, onPeers, onFal
       <Tool editor={editor} label="Undo" disabled={!editor.can().undo()} onClick={e => e.chain().focus().undo().run()}><Undo2 size={15}/></Tool>
       <Tool editor={editor} label="Redo" disabled={!editor.can().redo()} onClick={e => e.chain().focus().redo().run()}><Redo2 size={15}/></Tool>
     </div>}
+    {writing && !readOnly && <WriteWithAI editor={editor} onClose={() => setWriting(false)}/>}
     <EditorContent editor={editor}/>
     <div className="zy-editor-count">{editor.storage.characterCount.words()} words · {editor.storage.characterCount.characters()} characters{readOnly ? ' · read only' : ''}</div>
   </div>;
