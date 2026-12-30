@@ -258,3 +258,21 @@
 .zy-subtask-plan fieldset :is(input, select) { width: 100%; min-width: 0; padding: 7px 9px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); font-size: 13px; }
 .zy-subtask-plan fieldset:disabled :is(input, select) { color: var(--muted); }
 @media (max-width: 480px) { .zy-subtask-plan fieldset > div { grid-template-columns: 1fr; } }
+
+/* ---------- Task drawer ---------- */
+/* Drawers cover the top bar (100) and sidebar (1000), but stay under modals (2000). */
+.assistant-backdrop { z-index: 1500; }
+.zy-drawer-body { flex: 1; min-height: 0; overflow-y: auto; padding: 20px; }
+.assistant-panel > header { flex: none; }
+.zy-task-form { display: grid; gap: 16px; }
+.zy-task-title { width: 100%; padding: 0; border: 0; background: transparent; color: var(--ink-strong); font: inherit; font-size: 20px; font-weight: 650; line-height: 1.35; resize: none; }
+.zy-props { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.zy-props label { display: grid; gap: 5px; min-width: 0; color: var(--muted); font-size: 12px; }
+.zy-props label > span { display: flex; align-items: center; gap: 5px; }
+.zy-props :is(input, select), .zy-comment-form textarea { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); font: inherit; font-size: 13.5px; }
+.zy-comment-form { display: grid; gap: 8px; margin-top: 12px; }
+.zy-comment-form textarea { resize: vertical; }
+.zy-comment-form textarea::placeholder { color: var(--muted); opacity: 1; }
+.zy-comment-form .button-primary { justify-self: end; }
+.zy-task-comments { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--line); }
+@media (max-width: 480px) { .zy-props { grid-template-columns: 1fr; } }
