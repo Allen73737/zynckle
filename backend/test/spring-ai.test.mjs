@@ -17,6 +17,8 @@ const skip = existsSync(jar) ? false : 'target/zynckle-api-0.1.0.jar not built';
 const requests = { chat: [] };
 /** Research mode: what the mock planner asks for, one entry per round. */
 let researchPlan = [];
+/** Task planning: the mock's raw reply. */
+let taskPlan = '';
 const DIMS = 64;
 const fakeEmbedding = text => {
   const v = new Array(DIMS).fill(0);
@@ -47,6 +49,7 @@ const mock = createServer((req, res) => {
     const system = body.messages[0].content;
     const answer = system.includes('rewrite a user') ? '{"standalone":"How do refunds settle?","queries":["refund settlement window","ledger reversal"]}'
       : system.includes('You plan research') ? JSON.stringify({ steps: researchPlan.shift() || [] })
+      : system.includes('You break one task') ? taskPlan
       : system.includes('You rank search results') ? rankRefundsFirst(body.messages[1].content)
       : 'Refunds settle within five business days [1].';
     res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -346,4 +349,37 @@ test('research mode works in rounds, streams its steps, and never opens what the
   researchPlan = steal();
   await ask();
   assert.ok(JSON.stringify(requests.chat).includes('Confidential figures'));
+});
+
+test('task planning proposes checked subtasks from real evidence and saves nothing', { skip }, async () => {
+  const project = (await api('/api/projects', { method: 'POST', body: { name: 'Planner' } })).data.id;
+  const add = async body => (await api(`/api/projects/${project}/tasks`, { method: 'POST', body })).data.id;
+  await add({ title: 'Wrote the billing importer', status: 'Done', assigneeId: users.ada.id });
+  const due = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
+  const id = await add({ title: 'Rebuild billing', date: due });
+  const count = async () => (await api(`/api/projects/${project}/tasks`)).data.length;
+  const before = await count();
+  const plan = token => api(`/api/ai/tasks/${id}/plan`, { method: 'POST', token });
+
+  taskPlan = '```json\n' + JSON.stringify({ note: 'Tax rules are unknown.', subtasks: [
+    { title: 'Map the ledger', estimateHours: 3.1, priority: 'high', date: '2999-01-01', assigneeId: users.ada.id, why: 'Wrote the importer' },
+    { title: 'Test refunds', estimateHours: 'soon', priority: 'Mega', date: '2001-01-01', assigneeId: users.bob.id, why: 'invented' },
+    { title: ' ' }] }) + '\n```';
+  requests.chat.length = 0;
+  const { status, data } = await plan();
+  assert.equal(status, 200, JSON.stringify(data));
+  assert.equal(data.note, 'Tax rules are unknown.');
+  assert.deepEqual(data.subtasks.map(({ description, ...s }) => s), [
+    { title: 'Map the ledger', estimateHours: 3, priority: 'High', date: due, assigneeId: users.ada.id, why: 'Wrote the importer' },
+    { title: 'Test refunds', estimateHours: null, priority: 'Normal', date: null, assigneeId: null, why: '' },
+  ], 'a viewer cannot be suggested, and bad values are dropped');
+  const sent = requests.chat[0].messages[1].content;
+  assert.match(sent, /Ada Lovelace · \d+ open tasks[^\n]*Wrote the billing importer/);
+  assert.ok(!sent.includes('Bob Viewer'));
+  assert.equal(await count(), before, 'a proposal is not saved');
+
+  taskPlan = 'Sorry, I cannot do that.';
+  assert.equal((await plan()).status, 502);
+  assert.equal((await plan(users.bob.token)).status, 403);
+  assert.equal((await plan(users.eve.token)).status, 404);
 });

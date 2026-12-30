@@ -3,6 +3,7 @@ import { NavLink, useNavigate, useParams, useSearchParams } from 'react-router-d
 import { Archive, ArchiveRestore, ArrowRight, Calendar, CalendarDays, ChevronLeft, ChevronRight, GanttChart, Check, FolderKanban, LayoutGrid, List, MessageSquare, Pencil, Plus, Save, Search, Tag, Trash2, Upload, User, X, Activity as ActivityIcon, Sparkles } from 'lucide-react';
 import { api, errorMessage, localDate, timeAgo, type Member } from './lib/api';
 import { useRealtimeEvent } from './lib/realtime';
+import { Subtasks } from './Subtasks';
 
 const ImportDialog = lazy(() => import('./ImportDialog'));
 
@@ -27,11 +28,13 @@ function useSavedViews() {
 }
 
 export type Project = { id: string | number; name: string; description: string; color: string; progress: number; due: string; members: number; status: string; tags?: string[]; memberIds?: string[]; memberList?: Member[]; archived?: boolean; ownerId?: string; taskCount?: number; doneCount?: number };
-export type Task = { id: string | number; title: string; project: string; date: string; priority: string; done: boolean; status?: string; due?: string; projectId?: string; description?: string; assigneeId?: string | null; assignee?: Member | null; commentCount?: number; position?: number; createdAt?: string };
+export type Task = { id: string | number; title: string; project: string; date: string; priority: string; done: boolean; status?: string; due?: string; projectId?: string; description?: string; assigneeId?: string | null; assignee?: Member | null; commentCount?: number; position?: number; createdAt?: string; parentId?: string | null; estimateHours?: number | null };
 export type ActivityItem = { id: string; verb: string; summary: string; entityType: string; createdAt: string; actor: Member; projectId?: string | null };
 
 export const COLUMNS = ['Backlog', 'To do', 'In progress', 'In review', 'Done'];
 export const statusOf = (t: Task) => t.status || (t.done ? 'Done' : 'To do');
+/** " · part of X" for a subtask, so it still makes sense away from its parent. */
+const partOf = (t: Task, tasks: Task[]) => { const parent = t.parentId && tasks.find(p => p.id === t.parentId); return parent ? ` · part of ${parent.title}` : ''; };
 const isOverdue = (t: Task) => /^\d{4}-\d{2}-\d{2}$/.test(t.date) && statusOf(t) !== 'Done' && t.date < localDate();
 const shortDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(new Date(`${value}T00:00:00`)) : value;
 
@@ -108,7 +111,7 @@ export function ProjectDetail({ projects, tasks, onEdit, onTask, onMove, onOpenT
       }
     }}>
     <span className={`kanban-tag zy-priority-${t.priority.toLowerCase()}`}>{t.priority}</span><strong>{t.title}</strong>
-    <div><span title={t.assignee?.name || 'Unassigned'} className={t.assignee ? '' : 'zy-unassigned'}>{t.assignee?.avatar || <User size={9}/>}</span><small className={isOverdue(t) ? 'zy-overdue' : ''}>{t.commentCount ? <><MessageSquare size={9}/> {t.commentCount} · </> : null}{t.date && t.date !== 'No date' ? shortDate(t.date) : 'No date'}</small></div></div>;
+    <div><span title={t.assignee?.name || 'Unassigned'} className={t.assignee ? '' : 'zy-unassigned'}>{t.assignee?.avatar || <User size={9}/>}</span><small className={isOverdue(t) ? 'zy-overdue' : ''}>{t.commentCount ? <><MessageSquare size={9}/> {t.commentCount} · </> : null}{t.date && t.date !== 'No date' ? shortDate(t.date) : 'No date'}{partOf(t, tasks)}</small></div></div>;
 
   return <><div className="breadcrumb"><NavLink to="/projects">Projects</NavLink><span>/</span><span>{project.name}</span></div>
     <section className="project-detail-head"><div className={`project-art large ${project.color}`}><span>{project.name[0]}</span></div><div><div className="eyebrow">PROJECT · {project.status.toUpperCase()}{project.archived ? ' · ARCHIVED' : ''}</div><h1>{project.name}</h1><p>{project.description}</p>
@@ -148,7 +151,7 @@ export function ProjectDetail({ projects, tasks, onEdit, onTask, onMove, onOpenT
     <p className="sr-only" aria-live="polite">{announce}</p>
     {view === 'board' && <div className="kanban-board">{COLUMNS.map(col => { const colItems = visible.filter(t => statusOf(t) === col).sort((a, b) => (a.position || 0) - (b.position || 0)); return <div className={`kanban-column ${over === col ? 'zy-drop' : ''}`} key={col} onDragOver={e => { if (!canEdit) return; e.preventDefault(); setOver(col); }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null); }} onDrop={e => { const taskId = e.dataTransfer.getData('text/plain'); setOver(null); setDragging(null); if (taskId) onMove(taskId, col); }}>
       <div className="kanban-column-title"><span>{col}</span><span>{colItems.length}</span></div>{colItems.map(card)}{canEdit && col !== 'Done' && <button className="zy-add-card" onClick={() => onTask(project.name)}><Plus size={11}/> Add</button>}</div>; })}</div>}
-    {view === 'list' && <div className="task-page-list">{visible.map(t => <div key={t.id} className={`task-page-row ${statusOf(t) === 'Done' ? 'task-done' : ''}`}><button className="task-check" onClick={() => canEdit && onMove(String(t.id), statusOf(t) === 'Done' ? 'To do' : 'Done')} aria-label={statusOf(t) === 'Done' ? 'Reopen task' : 'Complete task'}>{statusOf(t) === 'Done' && <Check size={12}/>}</button><span onClick={() => onOpenTask(t)}><strong>{t.title}</strong><small>{statusOf(t)}{t.assignee ? ` · ${t.assignee.name}` : ''}</small></span><span className={`priority priority-${t.priority.toLowerCase()}`}/><time className={isOverdue(t) ? 'zy-overdue' : ''}>{shortDate(t.date)}</time></div>)}{!visible.length && <p className="welcome-sub zy-pad">No tasks match.</p>}</div>}
+    {view === 'list' && <div className="task-page-list">{visible.map(t => <div key={t.id} className={`task-page-row ${statusOf(t) === 'Done' ? 'task-done' : ''}`}><button className="task-check" onClick={() => canEdit && onMove(String(t.id), statusOf(t) === 'Done' ? 'To do' : 'Done')} aria-label={statusOf(t) === 'Done' ? 'Reopen task' : 'Complete task'}>{statusOf(t) === 'Done' && <Check size={12}/>}</button><span onClick={() => onOpenTask(t)}><strong>{t.title}</strong><small>{statusOf(t)}{t.assignee ? ` · ${t.assignee.name}` : ''}{partOf(t, tasks)}</small></span><span className={`priority priority-${t.priority.toLowerCase()}`}/><time className={isOverdue(t) ? 'zy-overdue' : ''}>{shortDate(t.date)}</time></div>)}{!visible.length && <p className="welcome-sub zy-pad">No tasks match.</p>}</div>}
     {view === 'timeline' && <Timeline tasks={visible} onOpen={onOpenTask}/>}
     {view === 'calendar' && <TaskCalendar tasks={visible} onOpen={onOpenTask} canEdit={canEdit}/>}
     {view === 'activity' && <ActivityFeed items={activity}/>}
@@ -267,25 +270,26 @@ export function Tasks({ tasks, search, onToggle, onDelete, onOpen, onNew, accoun
         <div className="zy-segmented small" role="tablist" aria-label="Layout"><button role="tab" aria-selected={layout === 'list'} className={layout === 'list' ? 'active' : ''} onClick={() => setLayout('list')}><List size={12}/> List</button><button role="tab" aria-selected={layout === 'calendar'} className={layout === 'calendar' ? 'active' : ''} onClick={() => setLayout('calendar')}><CalendarDays size={12}/> Calendar</button></div>
         <select className="zy-select-sm" value={sort} onChange={e => setSort(e.target.value as 'due')} aria-label="Sort tasks"><option value="due">By due date</option><option value="priority">By priority</option><option value="recent">Recently added</option></select></div></div>
     {layout === 'calendar' && visible.length > 0 && <TaskCalendar tasks={visible} onOpen={onOpen} canEdit={canEdit} showProject/>}
-    <div className="task-page-list" hidden={layout === 'calendar' && visible.length > 0}>{visible.map(t => <div key={t.id} className={`task-page-row ${t.done ? 'task-done' : ''}`}><button className="task-check" onClick={() => onToggle(t.id)} aria-label={t.done ? 'Reopen task' : 'Complete task'} disabled={!canEdit}>{t.done && <Check size={12}/>}</button><span onClick={() => onOpen(t)}><strong>{t.title}</strong><small>{t.project} · {statusOf(t)}{t.assignee ? ` · ${t.assignee.name}` : ''}</small></span><span className={`priority priority-${t.priority.toLowerCase()}`} title={`${t.priority} priority`}/><time className={isOverdue(t) ? 'zy-overdue' : ''}>{shortDate(t.date)}</time><button className="text-button" onClick={() => onOpen(t)}><MessageSquare size={12}/>{t.commentCount ? ` ${t.commentCount}` : ''}</button>{canEdit && <button className="icon-button danger" onClick={() => onDelete(t.id)} aria-label={`Delete ${t.title}`} title="Delete task"><Trash2 size={14}/></button>}</div>)}
+    <div className="task-page-list" hidden={layout === 'calendar' && visible.length > 0}>{visible.map(t => <div key={t.id} className={`task-page-row ${t.done ? 'task-done' : ''}`}><button className="task-check" onClick={() => onToggle(t.id)} aria-label={t.done ? 'Reopen task' : 'Complete task'} disabled={!canEdit}>{t.done && <Check size={12}/>}</button><span onClick={() => onOpen(t)}><strong>{t.title}</strong><small>{t.project} · {statusOf(t)}{t.assignee ? ` · ${t.assignee.name}` : ''}{partOf(t, tasks)}</small></span><span className={`priority priority-${t.priority.toLowerCase()}`} title={`${t.priority} priority`}/><time className={isOverdue(t) ? 'zy-overdue' : ''}>{shortDate(t.date)}</time><button className="text-button" onClick={() => onOpen(t)}><MessageSquare size={12}/>{t.commentCount ? ` ${t.commentCount}` : ''}</button>{canEdit && <button className="icon-button danger" onClick={() => onDelete(t.id)} aria-label={`Delete ${t.title}`} title="Delete task"><Trash2 size={14}/></button>}</div>)}
       {!visible.length && <div className="empty-state"><Check size={23}/><h3>{search ? 'No tasks match your search' : scope === 'mine' ? 'Nothing assigned to you' : 'A little breathing room'}</h3><p>{search ? 'Try another title or project.' : 'Tasks from your projects will show up here.'}</p>{!search && canEdit && <div style={{ display: 'flex', gap: '12px', marginTop: '12px' }}><button className="button-primary" onClick={onNew}><Plus size={15}/> Add a task</button>{onSeedWorkspace && <button className="button-secondary" onClick={onSeedWorkspace}><Sparkles size={15}/> Load Starter Projects & Tasks</button>}</div>}</div>}</div></>;
 }
 
 type Comment = { id: string; author: string; body: string; createdAt: string; mine?: boolean };
 
 /** Slide-over task editor with comments; replaces separate edit/comment modals. */
-export function TaskDrawer({ task, onClose, onSave, onDelete, canEdit }: { task: Task; onClose: () => void; onSave: (id: string | number, values: Record<string, unknown>) => Promise<boolean>; onDelete: (id: string | number) => void; canEdit: boolean }) {
+export function TaskDrawer({ task, tasks, onOpen, onCreated, onClose, onSave, onDelete, canEdit }: { task: Task; tasks: Task[]; onOpen: (task: Task) => void; onCreated: (tasks: Task[]) => void; onClose: () => void; onSave: (id: string | number, values: Record<string, unknown>) => Promise<boolean>; onDelete: (id: string | number) => void; canEdit: boolean }) {
   const members = useMembers();
-  const [values, setValues] = useState({ title: task.title, description: task.description || '', status: statusOf(task), priority: task.priority, date: /^\d{4}-\d{2}-\d{2}$/.test(task.date) ? task.date : '', assigneeId: task.assigneeId || '' });
+  const [values, setValues] = useState({ title: task.title, description: task.description || '', status: statusOf(task), priority: task.priority, date: /^\d{4}-\d{2}-\d{2}$/.test(task.date) ? task.date : '', assigneeId: task.assigneeId || '', estimateHours: String(task.estimateHours ?? '') });
+  const parent = tasks.find(t => t.id === task.parentId);
   const [comments, setComments] = useState<Comment[] | null>(null);
   const [body, setBody] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  const dirty = values.title !== task.title || values.description !== (task.description || '') || values.status !== statusOf(task) || values.priority !== task.priority || values.date !== (/^\d{4}-\d{2}-\d{2}$/.test(task.date) ? task.date : '') || values.assigneeId !== (task.assigneeId || '');
+  const dirty = values.title !== task.title || values.description !== (task.description || '') || values.status !== statusOf(task) || values.priority !== task.priority || values.date !== (/^\d{4}-\d{2}-\d{2}$/.test(task.date) ? task.date : '') || values.assigneeId !== (task.assigneeId || '') || values.estimateHours !== String(task.estimateHours ?? '');
   useEffect(() => { api<Comment[]>(`/api/tasks/${task.id}/comments`).then(setComments).catch(() => setComments([])); }, [task.id]);
   useEffect(() => { const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [onClose]);
   useRealtimeEvent('comment.added', (data: { taskId: string; comment: Comment }) => { if (data.taskId === task.id) setComments(list => list && !list.some(c => c.id === data.comment.id) ? [...list, data.comment] : list); });
-  const save = async (e: React.FormEvent) => { e.preventDefault(); setSaving(true); const ok = await onSave(task.id, { ...values, title: values.title.trim(), date: values.date || 'No date', assigneeId: values.assigneeId || null }); setSaving(false); if (ok) onClose(); };
+  const save = async (e: React.FormEvent) => { e.preventDefault(); setSaving(true); const ok = await onSave(task.id, { ...values, title: values.title.trim(), date: values.date || 'No date', assigneeId: values.assigneeId || null, estimateHours: values.estimateHours ? Number(values.estimateHours) : null }); setSaving(false); if (ok) onClose(); };
   const comment = async (e: React.FormEvent) => {
     e.preventDefault(); setError('');
     try { const c = await api<Comment>(`/api/tasks/${task.id}/comments`, { body: { body } }); setComments(list => [...(list || []).filter(x => x.id !== c.id), c]); setBody(''); }
@@ -295,6 +299,7 @@ export function TaskDrawer({ task, onClose, onSave, onDelete, canEdit }: { task:
   return <div className="assistant-backdrop" onMouseDown={e => e.target === e.currentTarget && onClose()}><aside className="assistant-panel zy-task-drawer" role="dialog" aria-modal="true" aria-label="Task details">
     <header><span><Check size={16}/> {task.project}</span><div className="zy-head-actions"><NavLink className="icon-button" to={`/ai?project=${task.projectId || ''}&prompt=${encodeURIComponent(`Help me with the task "${task.title}": what are the next steps, risks and anything related in the workspace?`)}`} onClick={onClose} aria-label="Ask Zynckle AI about this task" title="Ask AI about this task"><Sparkles size={15}/></NavLink>{canEdit && <button className="icon-button danger" onClick={() => { onDelete(task.id); onClose(); }} aria-label="Delete task" title="Delete task"><Trash2 size={15}/></button>}<button className="icon-button" onClick={onClose} aria-label="Close task"><X size={17}/></button></div></header>
     <div className="zy-drawer-body">
+      {parent && <button type="button" className="text-button" onClick={() => onOpen(parent)}><ChevronLeft size={13}/> Part of {parent.title}</button>}
       <form onSubmit={save} className="zy-task-form">
         <textarea className="zy-task-title" value={values.title} onChange={e => setValues(v => ({ ...v, title: e.target.value }))} rows={2} maxLength={160} required aria-label="Task title" readOnly={!canEdit}/>
         <div className="zy-props">
@@ -302,10 +307,12 @@ export function TaskDrawer({ task, onClose, onSave, onDelete, canEdit }: { task:
           <label><span>Priority</span><select value={values.priority} onChange={e => setValues(v => ({ ...v, priority: e.target.value }))} disabled={!canEdit}><option>Low</option><option>Normal</option><option>High</option><option>Urgent</option></select></label>
           <label><span><User size={11}/> Assignee</span><select value={values.assigneeId} onChange={e => setValues(v => ({ ...v, assigneeId: e.target.value }))} disabled={!canEdit}><option value="">Unassigned</option>{members.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
           <label><span><Calendar size={11}/> Due date</span><input type="date" value={values.date} onChange={e => setValues(v => ({ ...v, date: e.target.value }))} disabled={!canEdit}/></label>
+          <label><span>Estimate (hours)</span><input type="number" min={0.25} max={999} step={0.25} value={values.estimateHours} onChange={e => setValues(v => ({ ...v, estimateHours: e.target.value }))} disabled={!canEdit}/></label>
         </div>
         <label className="zy-field">Description<textarea rows={5} value={values.description} onChange={e => setValues(v => ({ ...v, description: e.target.value }))} maxLength={5000} placeholder="Add context or a definition of done" readOnly={!canEdit}/></label>
         {canEdit && <div className="modal-actions"><button type="button" className="button-secondary" onClick={onClose}>Close</button><button className="button-primary" disabled={!dirty || saving || !values.title.trim()}><Save size={14}/> {saving ? 'Saving…' : 'Save changes'}</button></div>}
       </form>
+      {!task.parentId && <Subtasks task={task} tasks={tasks} members={members} canEdit={canEdit} unsaved={dirty} onOpen={onOpen} onCreated={onCreated}/>}
       <section className="zy-task-comments"><div className="eyebrow">DISCUSSION · {comments?.length ?? '—'}</div>
         <div className="comment-list">{comments?.map(c => <article key={c.id}><strong>{c.author}</strong><small>{timeAgo(c.createdAt)}</small>{c.mine && <button className="tiny-icon danger" onClick={() => removeComment(c)} aria-label="Delete comment"><Trash2 size={11}/></button>}<p>{c.body}</p></article>)}{comments?.length === 0 && <p className="welcome-sub">No comments yet. Use @name to mention a teammate.</p>}</div>
         {error && <p className="auth-error">{error}</p>}

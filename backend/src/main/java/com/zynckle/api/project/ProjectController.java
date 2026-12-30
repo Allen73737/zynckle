@@ -126,7 +126,7 @@ public class ProjectController {
         return TaskViews.list(jdbc, me, " AND t.project_id = ?", id);
     }
 
-    /** Reviewed AI plans arrive here: up to 50 tasks in one request. */
+    /** Reviewed AI plans arrive here: up to 50 tasks in one request, as subtasks when parentId is given. */
     @PostMapping("/{id}/tasks/bulk")
     @Transactional
     @SuppressWarnings("unchecked")
@@ -135,7 +135,11 @@ public class ProjectController {
         Map<String, Object> project = find(me, id);
         if (!(body.get("tasks") instanceof List<?> list) || list.isEmpty() || list.size() > 50) throw new ApiException(400, "Provide between 1 and 50 tasks");
         List<Map<String, Object>> inputs = list.stream().filter(Map.class::isInstance).map(o -> (Map<String, Object>) o).toList();
-        List<Map<String, Object>> created = features.createMany(me, id, inputs);
+        List<Map<String, Object>> created = features.createMany(me, id, body.get("parentId") instanceof String p && !p.isBlank() ? p : null, inputs);
+        Map<String, List<Map<String, Object>>> byAssignee = new LinkedHashMap<>();
+        for (Map<String, Object> t : created) if (t.get("assigneeId") != null) byAssignee.computeIfAbsent((String) t.get("assigneeId"), k -> new ArrayList<>()).add(t);
+        byAssignee.forEach((who, theirs) -> activity.notify(me, List.of(who), "task", theirs.size() == 1 ? "Task assigned to you" : theirs.size() + " tasks assigned to you",
+            String.join(" · ", theirs.stream().map(t -> String.valueOf(t.get("title"))).toList()), "/projects/" + id + "?task=" + theirs.get(0).get("id")));
         activity.log(me, "added " + created.size() + " tasks to", "project", String.valueOf(project.get("name")), false, id);
         return ResponseEntity.status(201).body(created);
     }

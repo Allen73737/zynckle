@@ -63,6 +63,7 @@ public class TaskController {
                 activity.notify(me, List.of(assignee), "task", "Task assigned to you", String.valueOf(before.get("title")), "/projects/" + before.get("projectId") + "?task=" + id);
             }
         }
+        if (body.containsKey("estimateHours")) jdbc.update("UPDATE task SET estimate_hours = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", TaskFeatures.hours(body.get("estimateHours")), id);
         if (body.containsKey("recurrence")) jdbc.update("UPDATE task SET recurrence = ? WHERE id = ?", TaskFeatures.recurrence(body.get("recurrence")), id);
         Map<String, Object> saved = TaskViews.find(jdbc, me, id);
         if (!Boolean.TRUE.equals(before.get("done")) && Boolean.TRUE.equals(saved.get("done"))) features.onCompleted(me, id);
@@ -79,6 +80,7 @@ public class TaskController {
         me.requireEdit();
         Map<String, Object> task = TaskViews.find(jdbc, me, id);
         jdbc.update("DELETE FROM task_comment WHERE task_id = ?", id);
+        jdbc.update("UPDATE task SET parent_id = NULL WHERE parent_id = ?", id); // subtasks stay, as ordinary tasks
         jdbc.update("DELETE FROM task WHERE id = ?", id);
         activity.log(me, "deleted task", "task", String.valueOf(task.get("title")), false, (String) task.get("projectId"));
         hub.publish(me.workspaceId(), "task.deleted", Map.of("id", id), null);

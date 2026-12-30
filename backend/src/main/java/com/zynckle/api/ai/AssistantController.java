@@ -7,6 +7,8 @@ import com.zynckle.api.ai.rag.TextTools;
 import com.zynckle.api.common.RateLimiter;
 import com.zynckle.api.insight.InsightsController;
 import com.zynckle.api.security.CurrentUser;
+import com.zynckle.api.task.TaskFeatures;
+import com.zynckle.api.task.TaskViews;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -514,6 +516,80 @@ public class AssistantController {
         messages.addAll(history);
         double temperature = "planner".equals(mode) || "components".equals(section) ? 0.2 : "review".equals(mode) || "docs".equals(mode) ? 0.25 : 0.4;
         return new Prepared(mode, provider, messages, temperature, conversationId, context.sources, section, retrieval, firstTurn, research ? context : null);
+    }
+
+    // ---- Task planning -------------------------------------------------------------------
+
+    /** Propose subtasks with estimates and people for one task. Nothing is saved: the user reviews the proposal first. */
+    @PostMapping("/tasks/{id}/plan")
+    public Map<String, Object> planTask(CurrentUser me, @PathVariable String id) {
+        me.requireEdit();
+        Map<String, Object> task = TaskViews.find(jdbc, me, id);
+        if (task.get("parentId") != null) throw new AiException(400, "A subtask cannot have its own subtasks");
+        checkLimits(me);
+        String[] preferred = preferredModel(me);
+        AiClient.Resolved provider = ai.resolve(preferred[0], preferred[1]);
+
+        Context context = new Context(16_000);
+        open(me, context, "task", id);
+        String title = String.valueOf(task.get("title")), description = String.valueOf(task.get("description"));
+        addPassages(context, rag.search(me.workspaceId(), List.of(title + " " + description.substring(0, Math.min(600, description.length()))), 5, null, List.of("task:" + id)).hits(), title, 6000, 1500);
+
+        LocalDate today = LocalDate.now(ZoneOffset.UTC), due = TaskFeatures.iso(task.get("date"));
+        StringBuilder facts = new StringBuilder("Today is " + today + ". The task is due: " + (due == null ? "no date" : due) + ".\n\nExisting subtasks:\n");
+        for (Map<String, Object> s : TaskViews.list(jdbc, me, " AND t.parent_id = ?", id)) facts.append("- ").append(s.get("title")).append(" [").append(s.get("status")).append("]\n");
+
+        // Evidence for who should do what: open work, and what each person finished lately. Viewers cannot work on tasks.
+        Map<String, List<String>> finished = new HashMap<>();
+        for (Map<String, Object> t : jdbc.queryForList("""
+                SELECT t.title, t.assignee_id FROM task t JOIN project p ON p.id = t.project_id
+                WHERE p.workspace_id = ? AND t.assignee_id IS NOT NULL AND (t.done = TRUE OR t.status = 'Done') ORDER BY t.updated_at DESC LIMIT 200""", me.workspaceId())) {
+            List<String> titles = finished.computeIfAbsent((String) t.get("assignee_id"), k -> new ArrayList<>());
+            if (titles.size() < 6) titles.add(String.valueOf(t.get("title")));
+        }
+        facts.append("\nMembers:\n");
+        Set<String> members = new HashSet<>();
+        for (Map<String, Object> m : jdbc.queryForList("""
+                SELECT u.id, u.display_name, COUNT(o.id) AS open_tasks, COALESCE(SUM(o.estimate_hours), 0) AS hours
+                FROM workspace_member w JOIN app_user u ON u.id = w.user_id
+                LEFT JOIN (SELECT t.id, t.assignee_id, t.estimate_hours FROM task t JOIN project p ON p.id = t.project_id
+                    WHERE p.workspace_id = ? AND COALESCE(t.done, FALSE) = FALSE AND t.status <> 'Done'
+                    AND NOT EXISTS (SELECT 1 FROM task s WHERE s.parent_id = t.id)) o ON o.assignee_id = u.id
+                WHERE w.workspace_id = ? AND w.role <> 'VIEWER' GROUP BY u.id, u.display_name ORDER BY u.display_name LIMIT 50""", me.workspaceId(), me.workspaceId())) {
+            String who = (String) m.get("id");
+            members.add(who);
+            facts.append("- ").append(who).append(" · ").append(m.get("display_name")).append(" · ").append(m.get("open_tasks")).append(" open tasks, ").append(m.get("hours")).append(" estimated hours");
+            if (finished.containsKey(who)) facts.append(" · recently finished: ").append(String.join("; ", finished.get(who)));
+            facts.append('\n');
+        }
+
+        String raw = ai.complete(provider, List.of(Map.of("role", "system", "content", Prompts.TASK_PLANNER),
+            Map.of("role", "user", "content", "<context source=\"workspace facts\">\n" + facts + "</context>\n\n" + String.join("\n\n", context.blocks) + "\n\nBreak down the task “" + title + "”.")), 0.2, 2400, Duration.ofSeconds(90));
+        JsonNode plan;
+        try { plan = json.readTree(raw.substring(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); }
+        catch (RuntimeException | IOException e) { throw new AiException(502, "The AI did not return a usable plan. Please try again."); }
+
+        // The model's output is only a suggestion, so every field is checked before the user sees it.
+        List<Map<String, Object>> subtasks = new ArrayList<>();
+        for (JsonNode s : plan.path("subtasks")) {
+            String name = s.path("title").asText("").trim(), about = s.path("description").asText(""), who = s.path("assigneeId").asText("");
+            if (name.isEmpty() || subtasks.size() == 12) continue;
+            double hours = s.path("estimateHours").asDouble(0);
+            LocalDate date = TaskFeatures.iso(s.path("date").asText(null));
+            if (date != null && due != null && date.isAfter(due)) date = due;
+            if (date != null && date.isBefore(today)) date = null;
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("title", name.substring(0, Math.min(240, name.length())));
+            out.put("description", about.substring(0, Math.min(4000, about.length())));
+            out.put("estimateHours", hours > 0 ? Math.max(0.25, Math.min(200, Math.round(hours * 4) / 4.0)) : null);
+            out.put("priority", TaskViews.PRIORITIES.stream().filter(p -> p.equalsIgnoreCase(s.path("priority").asText())).findFirst().orElse("Normal"));
+            out.put("date", date == null ? null : date.toString());
+            out.put("assigneeId", members.contains(who) ? who : null);
+            out.put("why", members.contains(who) ? s.path("why").asText("") : "");
+            subtasks.add(out);
+        }
+        if (subtasks.isEmpty()) throw new AiException(502, "The AI did not return a usable plan. Please try again.");
+        return Map.of("subtasks", subtasks, "note", plan.path("note").asText(""));
     }
 
     // ---- Endpoints -----------------------------------------------------------------------

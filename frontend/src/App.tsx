@@ -270,8 +270,10 @@ export default function App() {
       notify(errorMessage(error, 'Task could not be created'));
     }
   };
+  /** Live updates may have delivered some of these already. */
+  const addTasks = (created: Task[]) => setTasks(items => [...created.map(normaliseTask), ...items.filter(t => !created.some(c => c.id === t.id))]);
   const deleteTask = async (id: string | number) => {
-    if (!window.confirm('Delete this task and its comments?')) return;
+    if (!window.confirm(tasks.some(t => t.parentId === id) ? 'Delete this task and its comments? Its subtasks stay as ordinary tasks.' : 'Delete this task and its comments?')) return;
     try { await api(`/api/tasks/${id}`, { method: 'DELETE' }); setTasks(items => items.filter(t => t.id !== id)); notify('Task deleted'); }
     catch (error) { notify(errorMessage(error, 'Task could not be deleted')); }
   };
@@ -637,7 +639,7 @@ export default function App() {
         <Route path="/knowledge" element={<Navigate to="/ai/knowledge" replace/>}/>
         <Route path="/ai/architecture" element={<ArchitectureStudio projects={projects} notify={notify} canEdit={canEdit}/>}/>
         <Route path="/architecture" element={<Navigate to="/ai/architecture" replace/>}/>
-        <Route path="/ai/workshop" element={<AIWorkshop token={token} projects={projects} tasks={tasks} notify={notify} onDocumentSaved={doc => setDocs(items => [{ id: doc.id, title: doc.title, body: doc.content, updated: doc.updated }, ...items.filter(d => d.id !== doc.id)])} onTasksCreated={created => setTasks(items => [...created.map(t => normaliseTask(t as Task)), ...items])}/>}/>
+        <Route path="/ai/workshop" element={<AIWorkshop token={token} projects={projects} tasks={tasks} notify={notify} onDocumentSaved={doc => setDocs(items => [{ id: doc.id, title: doc.title, body: doc.content, updated: doc.updated }, ...items.filter(d => d.id !== doc.id)])} onTasksCreated={created => addTasks(created as Task[])}/>}/>
         <Route path="/workshop" element={<Navigate to="/ai/workshop" replace/>}/>
         <Route path="/latex" element={<LatexStudio notify={notify} canEdit={canEdit}/>}/>
         <Route path="/latex/:id" element={<LatexStudio notify={notify} canEdit={canEdit}/>}/>
@@ -660,7 +662,7 @@ export default function App() {
         <Route path="*" element={<NotFound/>}/>
       </Routes></Suspense>
       <footer className="page-footer"><span className="footer-brand-stamp"><ZynckleLogo size={18} variant="bare" /><span>© 2026 Zynckle Studio</span></span><span className="api-status"><i className={apiStatus.startsWith('Connected') ? 'online' : ''}/>{apiStatus}</span><span className="api-status" title="Realtime updates"><i className={liveStatus === 'live' ? 'online' : ''}/>{liveStatus === 'live' ? 'Live sync on' : liveStatus === 'connecting' ? 'Connecting live sync' : 'Live sync offline · retrying'}</span><button className="footer-help" onClick={() => setPaletteOpen(true)}><Command size={13}/> Ctrl K</button><NavLink to="/about" className="footer-help"><Info size={13}/> About</NavLink><NavLink to="/privacy" className="footer-help">Privacy</NavLink><NavLink to="/terms" className="footer-help">Terms</NavLink><NavLink to="/ai" className="footer-help"><Sparkles size={13}/> AI tools</NavLink></footer></div></main>
-    {openTask && <TaskDrawer key={openTask.id} task={tasks.find(t => t.id === openTask.id) || openTask} onClose={() => setOpenTask(null)} onSave={updateTask} onDelete={deleteTask} canEdit={canEdit}/>}
+    {openTask && <TaskDrawer key={openTask.id} task={tasks.find(t => t.id === openTask.id) || openTask} tasks={tasks} onOpen={setOpenTask} onCreated={addTasks} onClose={() => setOpenTask(null)} onSave={updateTask} onDelete={deleteTask} canEdit={canEdit}/>}
     {editingProject && <EditProjectModal project={editingProject} onClose={() => setEditingProject(null)} onSave={updateProject}/>}
     {notificationsOpen && <NotificationsPanel token={token} onClose={() => setNotificationsOpen(false)} onUnreadChange={setUnreadCount}/>}
     {modal && <ProjectModal onClose={() => setModal(false)} onCreate={addProject}/>}

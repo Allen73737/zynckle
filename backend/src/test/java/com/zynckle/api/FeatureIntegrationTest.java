@@ -159,6 +159,28 @@ class FeatureIntegrationTest extends ApiTestSupport {
     }
 
     @Test
+    void reviewedPlansBecomeSubtasksWithEstimates() throws Exception {
+        String project = ok(as(owner, "POST", "/api/projects", "{\"name\":\"Launch\"}")).get("id").asText();
+        String other = ok(as(owner, "POST", "/api/projects", "{\"name\":\"Other\"}")).get("id").asText();
+        String parent = ok(as(owner, "POST", "/api/projects/" + project + "/tasks", "{\"title\":\"Ship it\"}")).get("id").asText();
+        String plan = "{\"parentId\":\"" + parent + "\",\"tasks\":[{\"title\":\"Draft\",\"estimateHours\":2.5,\"assigneeId\":\"" + member.userId() + "\"},{\"title\":\"Check\",\"assigneeId\":\"" + member.userId() + "\"}]}";
+        JsonNode made = ok(as(owner, "POST", "/api/projects/" + project + "/tasks/bulk", plan));
+        String sub = made.at("/0/id").asText();
+        assertEquals(parent, made.at("/0/parentId").asText());
+        assertEquals(2.5, made.at("/0/estimateHours").asDouble());
+        assertEquals(1, made.at("/1/position").asInt(), "the plan's order is kept");
+        assertTrue(as(member, "GET", "/api/notifications", null).body().contains("2 tasks assigned to you"), "one notification for the whole plan");
+
+        assertEquals(400, as(owner, "POST", "/api/projects/" + other + "/tasks/bulk", plan).statusCode(), "a parent in another project");
+        assertEquals(400, as(owner, "POST", "/api/projects/" + project + "/tasks/bulk", plan.replace(parent, sub)).statusCode(), "one level only");
+        assertEquals(400, as(owner, "PATCH", "/api/tasks/" + sub, "{\"estimateHours\":-1}").statusCode());
+        assertTrue(ok(as(owner, "PATCH", "/api/tasks/" + sub, "{\"estimateHours\":null}")).get("estimateHours").isNull());
+
+        ok(as(owner, "DELETE", "/api/tasks/" + parent, null));
+        assertTrue(ok(as(owner, "GET", "/api/tasks/" + sub, null)).get("parentId").isNull(), "deleting a task keeps its subtasks");
+    }
+
+    @Test
     void sandboxedTexCannotReadFilesOutsideItsFolder() throws Exception {
         JsonNode status = ok(send("GET", "/api/latex/status", null));
         Assumptions.assumeTrue("tex".equals(status.get("engine").asText()), "needs TeX Live or Tectonic on this machine");

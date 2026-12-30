@@ -131,3 +131,26 @@ test('the assistant offers Research mode and the page is accessible', async ({ p
   await expect(research).toHaveAttribute('aria-checked', 'true');
   await expectAccessible(page, 'Zynckle AI');
 });
+
+test('an AI plan becomes subtasks only after review', async ({ page }) => {
+  const account = await (await apiPost(page, '/api/auth/register', { name: 'Planner', email: `plan-${unique()}@example.test`, password: 'correct-horse-42!' })).json();
+  await page.addInitScript(id => { localStorage.setItem('zynckle-token', 'cookie'); localStorage.setItem(`zynckle-tour-done-${id}`, 'yes'); }, account.user.id);
+  const project = await (await apiPost(page, '/api/projects', { name: 'Launch' })).json();
+  const task = await (await apiPost(page, `/api/projects/${project.id}/tasks`, { title: 'Ship the site' })).json();
+  // Only the model's proposal is scripted; approving it goes through the real API.
+  await page.route(`**/api/ai/tasks/${task.id}/plan`, route => route.fulfill({ json: { note: 'Hosting is undecided.', subtasks: [
+    { title: 'Pick a host', description: 'One is chosen.', estimateHours: 2.5, priority: 'High', date: null, assigneeId: account.user.id, why: 'Least open work' },
+    { title: 'Write a poem', description: '', estimateHours: 1, priority: 'Low', date: null, assigneeId: null, why: '' }] } }));
+  await page.goto(`/projects/${project.id}?task=${task.id}`);
+  const drawer = page.getByRole('dialog', { name: 'Task details' });
+  await drawer.getByRole('button', { name: 'Plan with AI' }).click({ timeout: 60_000 });
+  await expect(drawer.getByText('Hosting is undecided.')).toBeVisible();
+  await expectAccessible(page, 'the subtask plan');
+  await drawer.getByLabel('Include subtask 2').uncheck();
+  await drawer.getByRole('button', { name: 'Add 1 subtask · 2.5 h' }).click();
+  await expect(drawer.getByText('SUBTASKS · 0/1 DONE · 2.5 H LEFT')).toBeVisible();
+  await drawer.getByRole('button', { name: /Pick a host/ }).click();
+  await expect(drawer.getByLabel('Estimate (hours)')).toHaveValue('2.5');
+  await drawer.getByRole('button', { name: 'Part of Ship the site' }).click();
+  await expect(drawer.getByRole('button', { name: /Pick a host/ })).toBeVisible();
+});

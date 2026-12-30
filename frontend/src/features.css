@@ -238,3 +238,23 @@
 /* A narrow thread (context panel open) stacks the assistant's controls instead of clipping them. */
 .zy-ai-toolbar { flex-wrap: wrap; row-gap: 8px; }
 .zy-ai-toolbar .zy-mode-chips { flex: 1 1 260px; min-width: 0; }
+
+/* ---------- Subtasks and the AI plan ---------- */
+.zy-subtasks { display: grid; gap: 10px; margin-top: 22px; }
+.zy-subtasks > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.zy-subtasks ul, .zy-subtasks ol { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.zy-subtasks ul button { display: grid; gap: 2px; width: 100%; padding: 9px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; }
+.zy-subtasks ul button:hover { background: var(--surface-hover); }
+.zy-subtasks strong { font-size: 13px; overflow-wrap: anywhere; }
+.zy-subtasks .done strong { color: var(--muted); text-decoration: line-through; }
+.zy-subtasks small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.zy-subtask-plan { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface); }
+.zy-subtask-plan p { margin: 0; color: var(--muted); font-size: 13px; }
+.zy-subtask-plan li { display: flex; align-items: flex-start; gap: 10px; }
+.zy-subtask-plan li + li { padding-top: 10px; border-top: 1px solid var(--line); }
+.zy-subtask-plan [type=checkbox] { margin-top: 10px; accent-color: var(--ink-strong); }
+.zy-subtask-plan fieldset { display: grid; flex: 1; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.zy-subtask-plan fieldset > div { display: grid; grid-template-columns: 76px minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
+.zy-subtask-plan fieldset :is(input, select) { width: 100%; min-width: 0; padding: 7px 9px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); font-size: 13px; }
+.zy-subtask-plan fieldset:disabled :is(input, select) { color: var(--muted); }
+@media (max-width: 480px) { .zy-subtask-plan fieldset > div { grid-template-columns: 1fr; } }

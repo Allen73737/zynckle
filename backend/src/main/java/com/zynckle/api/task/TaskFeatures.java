@@ -10,6 +10,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
@@ -41,7 +43,14 @@ public class TaskFeatures {
         return s;
     }
 
-    static LocalDate iso(Object value) {
+    /** An estimate in hours; null clears it. */
+    public static BigDecimal hours(Object value) {
+        if (value == null) return null;
+        if (!(value instanceof Number n) || !(n.doubleValue() >= 0.25 && n.doubleValue() <= 999)) throw new ApiException(400, "The estimate must be between 0.25 and 999 hours");
+        return BigDecimal.valueOf(n.doubleValue()).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    public static LocalDate iso(Object value) {
         try { return value == null ? null : LocalDate.parse(String.valueOf(value).trim()); } catch (DateTimeParseException e) { return null; }
     }
 
@@ -54,16 +63,21 @@ public class TaskFeatures {
         LocalDate next = switch (rule) { case "daily" -> base.plusDays(1); case "weekly" -> base.plusWeeks(1); default -> base.plusMonths(1); };
         String id = UUID.randomUUID().toString();
         jdbc.update("""
-            INSERT INTO task (id, project_id, title, description, status, priority, due_date, done, assignee_id, created_by, recurrence)
-            VALUES (?, ?, ?, ?, 'To do', ?, ?, FALSE, ?, ?, ?)""",
-            id, t.get("project_id"), t.get("title"), t.get("description"), t.get("priority"), next.toString(), t.get("assignee_id"), me.userId(), rule);
+            INSERT INTO task (id, project_id, title, description, status, priority, due_date, done, assignee_id, created_by, recurrence, parent_id, estimate_hours)
+            VALUES (?, ?, ?, ?, 'To do', ?, ?, FALSE, ?, ?, ?, ?, ?)""",
+            id, t.get("project_id"), t.get("title"), t.get("description"), t.get("priority"), next.toString(), t.get("assignee_id"), me.userId(), rule, t.get("parent_id"), t.get("estimate_hours"));
         jdbc.update("UPDATE task SET recurrence = NULL WHERE id = ?", taskId);
         activity.log(me, "scheduled the next", "task", t.get("title") + " · due " + next, false, (String) t.get("project_id"));
         hub.publish(me.workspaceId(), "task.changed", TaskViews.find(jdbc, me, id), null);
     }
 
-    /** Create many tasks at once (AI Workshop plans). Returns the created task views. */
-    public List<Map<String, Object>> createMany(CurrentUser me, String projectId, List<Map<String, Object>> inputs) {
+    /** Create many tasks at once (reviewed AI plans, CSV import), optionally as subtasks. Returns the created task views. */
+    public List<Map<String, Object>> createMany(CurrentUser me, String projectId, String parentId, List<Map<String, Object>> inputs) {
+        if (parentId != null) {
+            Map<String, Object> parent = TaskViews.find(jdbc, me, parentId);
+            if (!projectId.equals(parent.get("projectId"))) throw new ApiException(400, "Subtasks belong to the same project as their task");
+            if (parent.get("parentId") != null) throw new ApiException(400, "A subtask cannot have its own subtasks");
+        }
         List<Map<String, Object>> created = new ArrayList<>();
         for (Map<String, Object> in : inputs) {
             String title = Objects.toString(in.get("title"), "").trim();
@@ -74,8 +88,8 @@ public class TaskFeatures {
                 .orElseGet(() -> in.get("dueOffsetDays") instanceof Number n ? LocalDate.now(ZoneOffset.UTC).plusDays(n.longValue()).toString() : "No date");
             String assignee = assigneeOrNull(me, in.get("assigneeId"));
             String id = UUID.randomUUID().toString();
-            jdbc.update("INSERT INTO task (id, project_id, title, description, status, priority, due_date, done, assignee_id, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                id, projectId, title.substring(0, Math.min(240, title.length())), cut(Objects.toString(in.get("description"), ""), 4000), status, priority, due, "Done".equals(status), assignee, me.userId());
+            jdbc.update("INSERT INTO task (id, project_id, title, description, status, priority, due_date, done, assignee_id, created_by, parent_id, estimate_hours, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                id, projectId, title.substring(0, Math.min(240, title.length())), cut(Objects.toString(in.get("description"), ""), 4000), status, priority, due, "Done".equals(status), assignee, me.userId(), parentId, hours(in.get("estimateHours")), created.size());
             Map<String, Object> view = TaskViews.find(jdbc, me, id);
             hub.publish(me.workspaceId(), "task.changed", view, null);
             created.add(view);
@@ -188,7 +202,7 @@ public class TaskFeatures {
             if (assignee >= 0 && assignee < row.size()) in.put("assigneeId", people.get(row.get(assignee).trim().toLowerCase(Locale.ROOT)));
             inputs.add(in);
         }
-        List<Map<String, Object>> created = createMany(me, projectId, inputs);
+        List<Map<String, Object>> created = createMany(me, projectId, null, inputs);
         activity.log(me, "imported " + created.size() + " tasks into", "project", jdbc.queryForObject("SELECT name FROM project WHERE id = ?", String.class, projectId), false, projectId);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("created", created.size());
