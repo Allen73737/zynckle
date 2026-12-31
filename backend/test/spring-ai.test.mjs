@@ -430,8 +430,11 @@ test('code edits are placed exactly, saved only on request, and can be restored'
   const save = (token, base = data.base) => api(`/api/code-files/${id}/content`, { method: 'PUT', token, body: { base, content } });
   assert.equal((await save(users.bob.token)).status, 403);
   assert.equal((await save(users.eve.token)).status, 404);
-  assert.equal((await save()).status, 200);
+  const stored = await save();
+  assert.equal(stored.status, 200);
   assert.equal((await read()).content, content);
+  assert.equal((await read()).base, stored.data.base, 'saving again works from the new content');
+  assert.notEqual(stored.data.base, data.base);
   assert.equal((await save()).status, 409, 'an outdated proposal cannot overwrite newer content');
 
   const old = await read('?version=0');

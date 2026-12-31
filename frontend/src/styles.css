@@ -4670,7 +4670,7 @@ p {
 
 .settings-danger .eyebrow,
 .danger {
-  color: #ffffff !important;
+  color: var(--ink-strong) !important;
 }
 
 /* Drive */

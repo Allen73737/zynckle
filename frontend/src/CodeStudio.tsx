@@ -1,14 +1,16 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Check, ChevronDown, ChevronRight, Code2, Copy, Download, ExternalLink, FileCode2, FileText, Folder, FolderOpen, GitBranch, History, RotateCcw, Wand2, LoaderCircle, Lock, Pencil, Plus, Search, Share2, ShieldCheck, Sparkles, Trash2, Upload, X } from 'lucide-react';
+import { draftOf } from './lib/codeDraft';
 import { EditWithAI } from './EditWithAI';
 import ShareDialog from './components/ShareDialog';
 import { api, errorMessage, formatBytes, timeAgo, uploadWithProgress } from './lib/api';
 
 const CodePreview = lazy(() => import('./CodePreview'));
+const CodeEditor = lazy(() => import('./CodeEditor'));
 
 type CodeProject = { id: string; name: string; description: string; ownerId: string; owner: string; fileCount: number; sizeBytes: number; languages: Record<string, number>; hasSite: boolean; visibility: 'workspace' | 'private'; sharedWith: string[]; repoUrl?: string; updatedAt: string; projectId: string | null };
-type CodeFile = { id: string; path: string; language: string; sizeBytes: number; binary: boolean; updatedAt: string; versionCount: number };
+export type CodeFile = { id: string; path: string; language: string; sizeBytes: number; binary: boolean; updatedAt: string; versionCount: number; base: string };
 type Tree = { name: string; path: string; children: Map<string, Tree>; file?: CodeFile };
 
 const topLanguages = (languages: Record<string, number>) => {
@@ -96,7 +98,7 @@ function CodeRepository({ id, notify, canEdit }: { id: string; notify: (message:
   const [error, setError] = useState('');
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [active, setActive] = useState<{ file: CodeFile; content: string | null; version: number | null; versionId?: string } | null>(null);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<'ai' | 'hand' | null>(null);
   const [loadingFile, setLoadingFile] = useState(false);
   const [line, setLine] = useState<number | undefined>();
   const [filter, setFilter] = useState('');
@@ -127,11 +129,11 @@ function CodeRepository({ id, notify, canEdit }: { id: string; notify: (message:
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const openFile = async (file: CodeFile, atLine?: number, version: number | null = null) => {
-    setLoadingFile(true); setLine(atLine); setVersions(null); setEditing(false);
+    setLoadingFile(true); setLine(atLine); setVersions(null); setEditing(null);
     setParams(current => { const next = new URLSearchParams(current); next.set('file', file.id); return next; }, { replace: true });
     const parts = file.path.split('/');
     setOpen(current => new Set([...current, ...parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/'))]));
-    try { const data = await api<{ content: string | null; versionId?: string }>(`/api/code-files/${file.id}${version !== null ? `?version=${version}` : ''}`); setActive({ file, content: data.content, version, versionId: data.versionId }); }
+    try { const data = await api<CodeFile & { content: string | null; versionId?: string }>(`/api/code-files/${file.id}${version !== null ? `?version=${version}` : ''}`); setActive({ file: { ...file, base: data.base }, content: data.content, version, versionId: data.versionId }); if (canEdit && version === null && draftOf(file.id)) setEditing('hand'); }
     catch (e) { setError(errorMessage(e)); }
     finally { setLoadingFile(false); }
   };
@@ -242,14 +244,19 @@ function CodeRepository({ id, notify, canEdit }: { id: string; notify: (message:
               <button className="text-button" onClick={async () => setVersions(versions ? null : await api(`/api/code-files/${active.file.id}/versions`))}><History size={12}/> {active.file.versionCount + 1} version{active.file.versionCount ? 's' : ''}</button>
               {active.content !== null && <button className="text-button" onClick={() => { navigator.clipboard.writeText(active.content || ''); setCopiedCode(true); notify('Copied source'); setTimeout(() => setCopiedCode(false), 2000); }}>{copiedCode ? <><Check size={12}/> Copied</> : <><Copy size={12}/> Copy</>}</button>}
               <button className="text-button" onClick={() => download(`/api/code-files/${active.file.id}/raw`, active.file.path.split('/').pop() || 'file')}><Download size={12}/> Download</button>
+              {canEdit && editing !== 'hand' && active.version === null && active.content !== null && !active.content.includes('\uFFFD') && <button className="text-button" onClick={() => setEditing('hand')}><Pencil size={12}/> Edit</button>}
               {canEdit && <button className="text-button danger" aria-label={`Delete ${active.file.path}`} onClick={() => removeFile(active.file)}><Trash2 size={12}/></button>}
             </span>
           </div>
           {versions && <div className="zy-versions">{versions.map(v => <button key={String(v.index)} className={(v.index ?? null) === active.version ? 'active' : ''} onClick={() => openFile(active.file, undefined, v.index)}><strong>{v.current ? 'Current' : `Version ${versions.length - 1 - (v.index ?? 0)}`}</strong><small>{formatBytes(v.sizeBytes)} · {v.author} · {timeAgo(v.updatedAt)}</small></button>)}</div>}
-          {!active.file.binary && active.content !== null && <div className="zy-ai-actions"><Sparkles size={12}/><span>Zynckle AI</span><button onClick={() => askAI('explain')}><Code2 size={12}/> Explain this file</button><button onClick={() => askAI('review')}><ShieldCheck size={12}/> Review it</button>{canEdit && active.version === null && <button onClick={() => setEditing(v => !v)} aria-expanded={editing}><Wand2 size={12}/> Edit with AI</button>}</div>}
-          {editing && active.content !== null && !loadingFile && <EditWithAI fileId={active.file.id} onClose={() => setEditing(false)} onSaved={() => saved('Saved as a new version')}/>}
+          {!active.file.binary && active.content !== null && editing !== 'hand' && <div className="zy-ai-actions"><Sparkles size={12}/><span>Zynckle AI</span><button onClick={() => askAI('explain')}><Code2 size={12}/> Explain this file</button><button onClick={() => askAI('review')}><ShieldCheck size={12}/> Review it</button>{canEdit && active.version === null && <button onClick={() => setEditing(v => v ? null : 'ai')} aria-expanded={editing === 'ai'}><Wand2 size={12}/> Edit with AI</button>}</div>}
+          {editing === 'ai' && active.content !== null && !loadingFile && <EditWithAI fileId={active.file.id} onClose={() => setEditing(null)} onSaved={() => saved('Saved as a new version')}/>}
           {loadingFile ? <div className="zy-skeleton-code"><i/><i/><i/><i/><i/></div>
             : active.content === null ? <div className="doc-empty"><FileCode2/><h2>Binary file</h2><p>This file can be downloaded but not displayed as text.</p></div>
+            : editing === 'hand' ? <Suspense fallback={<div className="zy-skeleton-code"><i/><i/><i/></div>}><CodeEditor key={active.file.id} file={active.file} content={active.content} onClose={() => setEditing(null)} onSaved={(file, content) => {
+                setFiles(list => list.map(f => f.id === file.id ? file : f)); setVersions(null);
+                setActive(a => a?.file.id === file.id ? { file, content, version: null } : a);
+              }}/></Suspense>
             : <Suspense fallback={<div className="zy-skeleton-code"><i/><i/><i/></div>}><CodePreview name={active.file.path} content={active.content} lineNumbers highlightLine={line}/></Suspense>}
         </> : <div className="doc-empty"><FileCode2/><h2>Choose a file</h2><p>Select a file from the tree to read it with syntax highlighting.</p></div>}
       </section>

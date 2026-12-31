@@ -220,3 +220,41 @@ test('AI code changes are reviewed as a diff, saved in part, and can be restored
   await expect(page.getByText('Older version')).toBeHidden();
   await expect(source).toHaveText(/let b = 2/);
 });
+
+test('a code file is edited by hand: drafts survive leaving, and a teammate\'s save is not overwritten silently', async ({ page }) => {
+  const account = await (await apiPost(page, '/api/auth/register', { name: 'Editor', email: `hand-${unique()}@example.test`, password: 'correct-horse-42!' })).json();
+  await page.addInitScript(id => { localStorage.setItem('zynckle-token', 'cookie'); localStorage.setItem(`zynckle-tour-done-${id}`, 'yes'); }, account.user.id);
+  const project = await (await apiPost(page, '/api/code-projects', { name: 'Hand' })).json();
+  const upload = async (text: string) => (await page.request.post(`/api/code-projects/${project.id}/files`, { data: Buffer.from(text), headers: { 'X-Zynckle-Request': '1', 'x-file-path': 'app.js', 'content-type': 'application/octet-stream' } })).json();
+  const file = await upload('let a = 1;\r\nlet b = 2;\r\n');
+  const stored = async () => (await (await page.request.get(`/api/code-files/${file.id}`)).json()).content;
+  await page.goto(`/code/${project.id}?file=${file.id}`);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click({ timeout: 60_000 });
+  const editor = page.getByLabel('Edit app.js'), panel = page.getByRole('region', { name: 'Code editor' });
+  await editor.click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.type('// one\n');
+  await expect(panel.getByText('Unsaved changes')).toBeVisible();
+  await expectAccessible(page, 'the code editor');
+  await page.keyboard.press('Control+s');
+  await expect(panel.getByText('Saved', { exact: true })).toBeVisible();
+  expect(await stored()).toBe('// one\r\nlet a = 1;\r\nlet b = 2;\r\n');
+
+  // Leave inside the app without saving, then come back.
+  await page.keyboard.type('// two\n');
+  await page.getByRole('link', { name: 'Code', exact: true }).first().click();
+  await expect(panel).toBeHidden();
+  await page.goBack();
+  await expect(editor).toContainText('// two');
+
+  // Someone else saves in between.
+  await upload('theirs\r\n');
+  await panel.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(panel.getByRole('alert')).toContainText('nothing was saved');
+  expect(await stored()).toBe('theirs\r\n');
+  await panel.getByRole('button', { name: 'Save mine anyway' }).click();
+  await expect(panel.getByText('Saved', { exact: true })).toBeVisible();
+  expect(await stored()).toContain('// two');
+  await panel.getByRole('button', { name: 'Close' }).click();
+  await expect(page.locator('.code-source code')).toContainText('// two');
+});

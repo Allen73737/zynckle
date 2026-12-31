@@ -16,7 +16,7 @@ export default defineConfig({
       '@codemirror/state',
       '@codemirror/language',
       '@codemirror/commands',
-      '@codemirror/legacy-modes/mode/stex',
+      ...['stex', 'javascript', 'clike', 'css', 'go', 'xml', 'properties', 'python', 'ruby', 'rust', 'shell', 'sql', 'toml', 'yaml'].map(mode => `@codemirror/legacy-modes/mode/${mode}`),
       '@lezer/highlight',
       'dompurify',
       'marked',

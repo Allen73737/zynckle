@@ -108,6 +108,8 @@ public class CodeController {
         out.put("updatedAt", iso(f.get("updated_at"))); out.put("createdAt", iso(f.get("created_at"))); out.put("updatedBy", f.get("updated_by"));
         Integer versions = jdbc.queryForObject("SELECT COUNT(*) FROM code_file_version WHERE code_file_id = ?", Integer.class, f.get("id"));
         out.put("versionCount", versions == null ? 0 : versions);
+        String key = String.valueOf(f.get("storage_key"));
+        out.put("base", key.substring(key.lastIndexOf('/') + 1)); // names the current content; see saveContent
         return out;
     }
 
@@ -394,7 +396,7 @@ public class CodeController {
         me.requireEdit();
         Map<String, Object> f = lockFile(me, id);
         if (!(body.get("content") instanceof String content) || !(body.get("base") instanceof String base)) throw new ApiException(400, "Send the new content and the base it was made from");
-        if (!String.valueOf(f.get("storage_key")).endsWith("/" + base)) throw new ApiException(409, "This file changed in the meantime. Ask for the change again.");
+        if (!String.valueOf(f.get("storage_key")).endsWith("/" + base)) throw new ApiException(409, "This file changed after you opened it, so nothing was saved.");
         return saveVersion(me, f, content.getBytes(StandardCharsets.UTF_8));
     }
 

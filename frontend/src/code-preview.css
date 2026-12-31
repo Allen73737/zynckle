@@ -42,3 +42,11 @@
 .zy-write .zy-diff.off pre { opacity: .45; }
 .zy-write .zy-diff input { flex: none; }
 .zy-diff ~ .modal-actions { justify-content: flex-start; } /* clear of the floating Ask AI button */
+
+/* ---------- Editing by hand ---------- */
+.zy-code-edit { display: flex; flex-direction: column; min-width: 0; }
+.zy-code-edit .zy-cm { flex: none; height: 68vh; min-height: 320px; }
+.zy-code-edit .cm-editor { min-width: 0; }
+.zy-code-edit-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--surface-soft); color: var(--muted); font-size: 12.5px; }
+.zy-code-edit-bar > span { flex: 1; min-width: 120px; }
+.zy-code-edit .auth-error { margin: 8px 14px; }
