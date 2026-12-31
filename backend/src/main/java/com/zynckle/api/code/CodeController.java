@@ -377,13 +377,49 @@ public class CodeController {
         if (Boolean.TRUE.equals(f.get("is_binary"))) { out.put("content", null); return out; }
         String key = (String) f.get("storage_key");
         if (version != null) {
-            List<String> versions = jdbc.queryForList("SELECT storage_key FROM code_file_version WHERE code_file_id = ? ORDER BY created_at DESC, updated_at DESC", String.class, id);
+            List<Map<String, Object>> versions = jdbc.queryForList("SELECT id, storage_key FROM code_file_version WHERE code_file_id = ? ORDER BY created_at DESC, updated_at DESC", id);
             if (version < 0 || version >= versions.size()) throw new ApiException(404, "Version not found");
-            key = versions.get(version);
+            key = (String) versions.get(version).get("storage_key");
+            out.put("versionId", versions.get(version).get("id"));
         }
         out.put("content", new String(blobs.get(key), StandardCharsets.UTF_8));
         out.put("version", version);
         return out;
+    }
+
+    /** Save edited text as a new version, unless the file changed since the editor read it ("base" names that content). */
+    @PutMapping("/api/code-files/{id}/content")
+    @Transactional
+    public Map<String, Object> saveContent(CurrentUser me, @PathVariable String id, @RequestBody Map<String, Object> body) {
+        me.requireEdit();
+        Map<String, Object> f = lockFile(me, id);
+        if (!(body.get("content") instanceof String content) || !(body.get("base") instanceof String base)) throw new ApiException(400, "Send the new content and the base it was made from");
+        if (!String.valueOf(f.get("storage_key")).endsWith("/" + base)) throw new ApiException(409, "This file changed in the meantime. Ask for the change again.");
+        return saveVersion(me, f, content.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** Make an older version current again. Today's content is kept as a version, so this can be undone. */
+    @PostMapping("/api/code-files/{id}/restore")
+    @Transactional
+    public Map<String, Object> restore(CurrentUser me, @PathVariable String id, @RequestBody Map<String, Object> body) {
+        me.requireEdit();
+        Map<String, Object> f = lockFile(me, id);
+        String key = jdbc.queryForList("SELECT storage_key FROM code_file_version WHERE id = ? AND code_file_id = ?", String.class, String.valueOf(body.get("versionId")), id).stream().findFirst()
+            .orElseThrow(() -> new ApiException(404, "Version not found"));
+        return saveVersion(me, f, blobs.get(key));
+    }
+
+    private Map<String, Object> lockFile(CurrentUser me, String id) {
+        return jdbc.queryForList("SELECT * FROM code_file WHERE id = ? AND workspace_id = ? FOR UPDATE", id, me.workspaceId()).stream().findFirst()
+            .orElseThrow(() -> new ApiException(404, "File not found"));
+    }
+
+    private Map<String, Object> saveVersion(CurrentUser me, Map<String, Object> f, byte[] bytes) {
+        if (bytes.length > MAX_FILE) throw new ApiException(413, "Files are limited to 1 MB");
+        storage.assertQuota(me.workspaceId(), bytes.length);
+        upsert(me, (String) f.get("code_project_id"), (String) f.get("path"), bytes);
+        jdbc.update("UPDATE code_project SET updated_at = CURRENT_TIMESTAMP WHERE id = ?", f.get("code_project_id"));
+        return fileMeta(file(me, (String) f.get("id")));
     }
 
     @GetMapping("/api/code-files/{id}/versions")

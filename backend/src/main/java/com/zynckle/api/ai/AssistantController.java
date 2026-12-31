@@ -592,6 +592,51 @@ public class AssistantController {
         return Map.of("subtasks", subtasks, "note", plan.path("note").asText(""));
     }
 
+    // ---- Code editing --------------------------------------------------------------------
+
+    private static final int MAX_CODE = 40_000;
+
+    /** Propose exact edits to one code file. Nothing is saved: the user picks changes, then saves through the code API. */
+    @PostMapping("/code-files/{id}/edit")
+    public Map<String, Object> editCode(CurrentUser me, @PathVariable String id, @RequestBody Map<String, Object> body) {
+        me.requireEdit();
+        String instruction = body.get("instruction") instanceof String s ? s.trim() : "";
+        if (instruction.isEmpty() || instruction.length() > 4000) throw new AiException(400, "Describe the change in 1 to 4000 characters");
+        Map<String, Object> file = jdbc.queryForList("SELECT path, storage_key, size_bytes, code_project_id FROM code_file WHERE id = ? AND workspace_id = ? AND is_binary = FALSE", id, me.workspaceId())
+            .stream().findFirst().orElseThrow(() -> new AiException(404, "File not found"));
+        String tooLong = "This file is too long to edit with AI (the limit is " + MAX_CODE + " characters)";
+        if (((Number) file.get("size_bytes")).longValue() > MAX_CODE * 4L) throw new AiException(400, tooLong);
+        String path = String.valueOf(file.get("path")), key = String.valueOf(file.get("storage_key")), content = rag.readBlob(key);
+        if (content.length() > MAX_CODE) throw new AiException(400, tooLong);
+        if (content.isEmpty() && ((Number) file.get("size_bytes")).longValue() > 0 || content.indexOf('\uFFFD') >= 0) throw new AiException(400, "This file could not be read as UTF-8 text, so editing it here could damage it");
+        checkLimits(me);
+        String[] preferred = preferredModel(me);
+        AiClient.Resolved provider = ai.resolve(preferred[0], preferred[1]);
+
+        // Related code from the same project, so the change fits what already exists.
+        Context context = new Context(8000);
+        String home = "/code/" + file.get("code_project_id") + "?";
+        String query = path + " " + instruction.substring(0, Math.min(600, instruction.length()));
+        addPassages(context, rag.search(me.workspaceId(), List.of(query), 12, List.of("code-file"), List.of("code-file:" + id)).hits().stream()
+            .filter(h -> h.chunk().link.startsWith(home)).limit(5).toList(), query, 8000, 2000);
+
+        List<Map<String, String>> messages = new ArrayList<>(List.of(Map.of("role", "system", "content", Prompts.CODE_EDITOR),
+            Map.of("role", "user", "content", String.join("\n\n", context.blocks) + "\n\n<file path=\"" + path + "\">\n" + content.replace("\r\n", "\n") + "\n</file>\n\nChange to make: " + instruction)));
+        String problem = "";
+        for (int attempt = 0; attempt < 2; attempt++) {
+            String raw = ai.complete(provider, messages, 0.1, 4000, Duration.ofSeconds(90));
+            try {
+                CodeEdits.Result result = CodeEdits.parse(raw, content);
+                return Map.of("note", result.note(), "edits", result.edits(), "content", content, "base", key.substring(key.lastIndexOf('/') + 1));
+            } catch (IllegalArgumentException e) {
+                problem = e.getMessage();
+                messages.add(Map.of("role", "assistant", "content", raw));
+                messages.add(Map.of("role", "user", "content", problem + " Answer again with the NOTE line and every block."));
+            }
+        }
+        throw new AiException(502, "The AI's change could not be placed in the file safely, so nothing was proposed. Try a smaller or more specific change.");
+    }
+
     // ---- Endpoints -----------------------------------------------------------------------
 
     @GetMapping("/status")

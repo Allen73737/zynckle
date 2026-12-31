@@ -185,3 +185,38 @@ test('AI rewrites the selected words in place, and only when the user accepts', 
   await editor.press('Control+z');
   await expect(editor).toHaveText('Hello brave new world');
 });
+
+test('AI code changes are reviewed as a diff, saved in part, and can be restored', async ({ page }) => {
+  const account = await (await apiPost(page, '/api/auth/register', { name: 'Coder', email: `code-${unique()}@example.test`, password: 'correct-horse-42!' })).json();
+  await page.addInitScript(id => { localStorage.setItem('zynckle-token', 'cookie'); localStorage.setItem(`zynckle-tour-done-${id}`, 'yes'); }, account.user.id);
+  const project = await (await apiPost(page, '/api/code-projects', { name: 'Shop' })).json();
+  const content = 'let a = 1;\nlet b = 2;\n';
+  const file = await (await page.request.post(`/api/code-projects/${project.id}/files`, { data: Buffer.from(content), headers: { 'X-Zynckle-Request': '1', 'x-file-path': 'shop.js', 'content-type': 'application/octet-stream' } })).json();
+  // Only the model's proposal is scripted. Its base is unknown here, so saving is redirected to the real upload endpoint.
+  await page.route(`**/api/ai/code-files/${file.id}/edit`, route => route.fulfill({ json: { note: 'Constants now.', base: 'x', content, edits: [
+    { start: 0, end: 11, text: 'const a = 1;\n' }, { start: 11, end: 22, text: 'const b = 2;\n' }] } }));
+  let saved = '';
+  await page.route(`**/api/code-files/${file.id}/content`, async route => {
+    saved = route.request().postDataJSON().content;
+    await page.request.post(`/api/code-projects/${project.id}/files`, { data: Buffer.from(saved), headers: { 'X-Zynckle-Request': '1', 'x-file-path': 'shop.js', 'content-type': 'application/octet-stream' } });
+    await route.fulfill({ json: {} });
+  });
+  await page.goto(`/code/${project.id}?file=${file.id}`);
+  await page.getByRole('button', { name: 'Edit with AI' }).click({ timeout: 60_000 });
+  const panel = page.getByRole('region', { name: 'Edit with AI' });
+  await panel.getByRole('button', { name: 'Simplify' }).click();
+  await expect(panel.getByText('Constants now.')).toBeVisible();
+  await expect(panel.getByText('+ const b = 2;')).toBeVisible();
+  await expectAccessible(page, 'the code change');
+  await panel.getByLabel('Change 1 · line 1').uncheck();
+  await panel.getByRole('button', { name: 'Save 1 change' }).click();
+  await expect(panel).toBeHidden();
+  expect(saved).toBe('let a = 1;\nconst b = 2;\n');
+  const source = page.locator('.code-source code');
+  await expect(source).toHaveText(/const b = 2/);
+  await page.getByRole('button', { name: '2 versions' }).click();
+  await page.getByRole('button', { name: /^Version 1/ }).click();
+  await page.getByRole('button', { name: 'Restore this version' }).click();
+  await expect(page.getByText('Older version')).toBeHidden();
+  await expect(source).toHaveText(/let b = 2/);
+});

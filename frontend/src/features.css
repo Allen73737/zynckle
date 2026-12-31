@@ -276,3 +276,6 @@
 .zy-comment-form .button-primary { justify-self: end; }
 .zy-task-comments { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--line); }
 @media (max-width: 480px) { .zy-props { grid-template-columns: 1fr; } }
+
+/* The footer has more links than a phone is wide. */
+.page-footer { flex-wrap: wrap; }

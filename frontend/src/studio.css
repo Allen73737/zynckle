@@ -1597,6 +1597,7 @@
 }
 
 .zy-ai-actions {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -3720,7 +3721,7 @@
   .zy-ai-messages { max-height: none; min-height: 50vh; }
   .zy-arch { grid-template-columns: 1fr; }
   .zy-arch-list { position: static; }
-  .zy-repo { grid-template-columns: 1fr; }
+  .zy-repo { grid-template-columns: minmax(0, 1fr); }
   .zy-repo-tree { position: static; max-height: 320px; }
   .zy-latex { grid-template-columns: 1fr; }
   .zy-latex-docs { flex-direction: row; overflow-x: auto; }

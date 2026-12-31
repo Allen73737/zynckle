@@ -142,7 +142,7 @@
 /* ---------- Write with AI ---------- */
 .zy-write-toggle { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-xs); background: var(--surface); color: var(--ink-strong); font-size: 13px; font-weight: 600; cursor: pointer; }
 .zy-write-toggle:hover, .zy-write-toggle[aria-expanded=true] { background: var(--surface-hover); }
-.zy-write { display: grid; gap: 10px; padding: 12px; border-bottom: 1px solid var(--line); background: var(--surface-soft); }
+.zy-write { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px; border-bottom: 1px solid var(--line); background: var(--surface-soft); }
 .zy-write form { display: flex; align-items: center; gap: 8px; }
 .zy-write form > svg { flex: none; color: var(--muted); }
 .zy-write input { flex: 1; min-width: 0; padding: 9px 11px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); font-size: 14px; }
@@ -150,6 +150,6 @@
 .zy-write-presets { display: flex; flex-wrap: wrap; gap: 6px; }
 .zy-write-presets button { padding: 6px 10px; font-size: 12.5px; }
 .zy-write > small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-.zy-write-result { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface); }
+.zy-write-result { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface); }
 .zy-write-result > p { margin: 0; color: var(--muted); }
 .zy-write-result .md { max-height: 38vh; overflow: auto; }

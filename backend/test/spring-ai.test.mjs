@@ -19,6 +19,8 @@ const requests = { chat: [] };
 let researchPlan = [];
 /** Task planning: the mock's raw reply. */
 let taskPlan = '';
+/** Code editing: the mock's raw replies, one per attempt. */
+let codeEdits = [];
 const DIMS = 64;
 const fakeEmbedding = text => {
   const v = new Array(DIMS).fill(0);
@@ -50,10 +52,11 @@ const mock = createServer((req, res) => {
     const answer = system.includes('rewrite a user') ? '{"standalone":"How do refunds settle?","queries":["refund settlement window","ledger reversal"]}'
       : system.includes('You plan research') ? JSON.stringify({ steps: researchPlan.shift() || [] })
       : system.includes('You break one task') ? taskPlan
+      : system.includes('You change one source file') ? codeEdits.shift()
       : system.includes('You rank search results') ? rankRefundsFirst(body.messages[1].content)
       : 'Refunds settle within five business days [1].';
     res.writeHead(200, { 'content-type': 'text/event-stream' });
-    for (const piece of answer.match(/.{1,12}/g)) res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: piece } }] })}\n\n`);
+    for (const piece of answer.match(/[^]{1,12}/g)) res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: piece } }] })}\n\n`);
     res.end('data: [DONE]\n\n');
   });
 });
@@ -397,4 +400,48 @@ test('writing in the editor uses workspace knowledge but never citation markers 
   requests.chat.length = 0;
   await write('off');
   assert.ok(!JSON.stringify(requests.chat).includes('Refund policy'));
+});
+
+test('code edits are placed exactly, saved only on request, and can be restored', { skip }, async () => {
+  const project = (await api('/api/code-projects', { method: 'POST', body: { name: 'editor' } })).data.id;
+  const upload = (path, text) => api(`/api/code-projects/${project}/files`, { method: 'POST', raw: Buffer.from(text), headers: { 'x-file-path': path } });
+  const original = 'export function total(a, b) {\r\n  return a - b;\r\n}\r\n';
+  const { id } = (await upload('total.js', original)).data;
+  await upload('cart.js', 'import { total } from "./total.js"; // total adds prices\n');
+  const edit = token => api(`/api/ai/code-files/${id}/edit`, { method: 'POST', token, body: { instruction: 'total should add prices' } });
+  const read = async (query = '') => (await api(`/api/code-files/${id}${query}`)).data;
+  const block = (from, to) => `NOTE: Adds now.\n<<<<<<< SEARCH\n${from}\n=======\n${to}\n>>>>>>> REPLACE`;
+
+  // The first answer does not match the file, so the model is asked again.
+  codeEdits = [block('return a-b', 'return a+b'), block('  return a - b;', '  return a + b;')];
+  requests.chat.length = 0;
+  const { status, data } = await edit();
+  assert.equal(status, 200, JSON.stringify(data));
+  assert.equal(requests.chat.length, 2);
+  assert.match(requests.chat[0].messages[1].content, /total adds prices/, 'related code from the same project is included');
+  assert.match(requests.chat[1].messages.at(-1).content, /does not match the file exactly/);
+  assert.equal(data.note, 'Adds now.');
+  assert.equal(data.content, original);
+  const [{ start, end, text }] = data.edits;
+  const content = original.slice(0, start) + text + original.slice(end);
+  assert.equal(content, original.replace('-', '+'), 'line endings are kept');
+  assert.equal((await read()).content, original, 'a proposal is not saved');
+
+  const save = (token, base = data.base) => api(`/api/code-files/${id}/content`, { method: 'PUT', token, body: { base, content } });
+  assert.equal((await save(users.bob.token)).status, 403);
+  assert.equal((await save(users.eve.token)).status, 404);
+  assert.equal((await save()).status, 200);
+  assert.equal((await read()).content, content);
+  assert.equal((await save()).status, 409, 'an outdated proposal cannot overwrite newer content');
+
+  const old = await read('?version=0');
+  const restore = token => api(`/api/code-files/${id}/restore`, { method: 'POST', token, body: { versionId: old.versionId } });
+  assert.equal((await restore(users.bob.token)).status, 403);
+  assert.equal((await restore()).data.versionCount, 2);
+  assert.equal((await read()).content, original);
+
+  codeEdits = ['<<<<<<< SEARCH\nnope', '<<<<<<< SEARCH\nnope'];
+  assert.equal((await edit()).status, 502);
+  assert.equal((await edit(users.bob.token)).status, 403);
+  assert.equal((await edit(users.eve.token)).status, 404);
 });

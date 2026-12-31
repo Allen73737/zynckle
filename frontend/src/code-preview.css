@@ -30,3 +30,15 @@
 .code-source .hljs-meta, .code-source .hljs-operator, .code-source .hljs-punctuation {
   color: var(--muted);
 }
+
+/* ---------- Edit with AI ---------- */
+.zy-diff { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
+.zy-diff > label { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); color: var(--ink); font-size: 12.5px; cursor: pointer; }
+.zy-write .zy-diff pre { max-height: 40vh; margin: 0; padding: 6px 0; overflow: auto; background: var(--canvas); color: var(--ink); font: 12.5px/1.6 'DM Mono', monospace; tab-size: 2; }
+.zy-diff code { display: grid; width: max-content; min-width: 100%; }
+.zy-diff code > * { min-height: 1.6em; padding: 0 12px; white-space: pre; text-decoration: none; }
+.zy-diff del { background: rgba(248, 81, 73, .18); }
+.zy-diff ins { background: rgba(46, 160, 67, .2); }
+.zy-write .zy-diff.off pre { opacity: .45; }
+.zy-write .zy-diff input { flex: none; }
+.zy-diff ~ .modal-actions { justify-content: flex-start; } /* clear of the floating Ask AI button */
