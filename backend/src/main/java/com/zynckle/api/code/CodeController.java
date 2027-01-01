@@ -298,6 +298,7 @@ public class CodeController {
 
     @PostMapping(value = "/api/code-projects/{id}/files", consumes = "*/*")
     public ResponseEntity<Map<String, Object>> uploadFile(CurrentUser me, @PathVariable String id, @RequestHeader(value = "x-file-path", required = false) String rawPath,
+                                                          @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch,
                                                           @RequestBody(required = false) byte[] body) {
         me.requireEdit();
         project(me, id);
@@ -306,12 +307,22 @@ public class CodeController {
         if (path == null) throw new ApiException(400, "File path is invalid");
         byte[] bytes = body == null ? new byte[0] : body;
         if (bytes.length > MAX_FILE) throw new ApiException(413, "Files are limited to 1 MB");
+        if ("*".equals(ifNoneMatch)) requireFreePath(id, path);
         storage.assertQuota(me.workspaceId(), bytes.length);
         boolean replaced = upsert(me, id, path, bytes);
         jdbc.update("UPDATE code_project SET updated_at = CURRENT_TIMESTAMP WHERE id = ?", id);
         Map<String, Object> out = new LinkedHashMap<>(fileMeta(jdbc.queryForList("SELECT * FROM code_file WHERE code_project_id = ? AND path = ?", id, path).get(0)));
         out.put("replaced", replaced);
         return ResponseEntity.status(replaced ? 200 : 201).body(out);
+    }
+
+    /** "If-None-Match: *" means create, never replace. A name also cannot be both a file and a folder. */
+    private void requireFreePath(String projectId, String path) {
+        for (String used : jdbc.queryForList("SELECT path FROM code_file WHERE code_project_id = ?", String.class, projectId)) {
+            if (used.equals(path)) throw new ApiException(409, path + " already exists");
+            if (used.startsWith(path + "/")) throw new ApiException(409, path + " is already a folder");
+            if (path.startsWith(used + "/")) throw new ApiException(409, used + " is a file, so it cannot contain other files");
+        }
     }
 
     @PostMapping(value = "/api/code-projects/{id}/zip", consumes = "*/*")

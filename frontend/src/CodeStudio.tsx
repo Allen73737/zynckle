@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Check, ChevronDown, ChevronRight, Code2, Copy, Download, ExternalLink, FileCode2, FileText, Folder, FolderOpen, GitBranch, History, RotateCcw, Wand2, LoaderCircle, Lock, Pencil, Plus, Search, Share2, ShieldCheck, Sparkles, Trash2, Upload, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, ChevronRight, Code2, Copy, Download, ExternalLink, FileCode2, FilePlus2, FileText, Folder, FolderOpen, GitBranch, History, RotateCcw, Wand2, LoaderCircle, Lock, Pencil, Plus, Search, Share2, ShieldCheck, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import { draftOf } from './lib/codeDraft';
 import { EditWithAI } from './EditWithAI';
 import ShareDialog from './components/ShareDialog';
@@ -75,6 +75,18 @@ function GithubImport({ onClose, onImported }: { onClose: () => void; onImported
   </form></div>;
 }
 
+function NewFile({ projectId, folder, onClose, onCreated }: { projectId: string; folder: string; onClose: () => void; onCreated: (file: CodeFile) => void }) {
+  const [path, setPath] = useState(folder); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  const submit = async (e: React.FormEvent) => { e.preventDefault(); setBusy(true); setError(''); try { onCreated(await api<CodeFile>(`/api/code-projects/${projectId}/files`, { raw: '', headers: { 'Content-Type': 'application/octet-stream', 'x-file-path': encodeURIComponent(path.trim()), 'If-None-Match': '*' } })); } catch (x) { setError(errorMessage(x)); setBusy(false); } };
+  return <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && onClose()}><form className="modal" onSubmit={submit}>
+    <div className="modal-head"><div><div className="eyebrow">ZYNCKLE CODE</div><h2>New file</h2></div><button type="button" className="icon-button" onClick={onClose} aria-label="Close"><X size={18}/></button></div>
+    <label>File name<input autoFocus required maxLength={500} spellCheck={false} autoCapitalize="off" value={path} onChange={e => setPath(e.target.value)} placeholder="e.g. src/index.js"/></label>
+    <p>Use / to put it in a folder. New folders are created for you.</p>
+    {error && <p className="auth-error" role="alert">{error}</p>}
+    <div className="modal-actions"><button type="button" className="button-secondary" onClick={onClose}>Cancel</button><button className="button-primary" disabled={busy || !path.trim() || path.trim().endsWith('/')}><FilePlus2 size={14}/> Create</button></div>
+  </form></div>;
+}
+
 function buildTree(files: CodeFile[]) {
   const root: Tree = { name: '', path: '', children: new Map() };
   for (const file of files) {
@@ -107,6 +119,7 @@ function CodeRepository({ id, notify, canEdit }: { id: string; notify: (message:
   const [upload, setUpload] = useState<{ label: string; progress: number } | null>(null);
   const [versions, setVersions] = useState<{ index: number | null; current: boolean; sizeBytes: number; updatedAt: string; author: string }[] | null>(null);
   const [sharing, setSharing] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [editingMeta, setEditingMeta] = useState(false);
   const [meta, setMeta] = useState({ name: '', description: '' });
   const [copiedCode, setCopiedCode] = useState(false);
@@ -194,6 +207,12 @@ function CodeRepository({ id, notify, canEdit }: { id: string; notify: (message:
     if (file) await openFile(file);
     notify(message);
   };
+  const created = async (file: CodeFile) => {
+    setCreating(false); setFilter('');
+    try { await load(); } catch (e) { setError(errorMessage(e)); }
+    await openFile(file);
+    setEditing('hand');
+  };
   const restore = async () => {
     try { await api(`/api/code-files/${active?.file.id}/restore`, { body: { versionId: active?.versionId } }); await saved('Version restored'); }
     catch (e) { setError(errorMessage(e)); }
@@ -215,6 +234,7 @@ function CodeRepository({ id, notify, canEdit }: { id: string; notify: (message:
         {canEdit && <><button className="icon-button" title="Edit details" aria-label="Edit details" onClick={() => setEditingMeta(true)}><Pencil size={15}/></button><button className="icon-button" title="Share" aria-label="Share" onClick={() => setSharing(true)}><Share2 size={15}/></button></>}
         <button className="icon-button" title="Download ZIP" aria-label="Download as ZIP" onClick={() => project && download(`/api/code-projects/${id}/download`, `${project.name}.zip`)} disabled={!files.length}><Download size={15}/></button>
         {project?.hasSite && <button className="button-secondary" onClick={previewSite}><ExternalLink size={14}/> Preview site</button>}
+        {canEdit && <button className="button-secondary" onClick={() => setCreating(true)}><FilePlus2 size={14}/> New file</button>}
         {canEdit && <div className="zy-menu-wrap"><button className="button-primary" onClick={() => fileInput.current?.click()}><Upload size={14}/> Upload</button>
           <div className="zy-split"><button onClick={() => folderInput.current?.click()}>Folder</button><button onClick={() => zipInput.current?.click()}>ZIP</button></div></div>}
         {canEdit && <button className="icon-button danger" title="Delete code project" aria-label="Delete code project" onClick={removeProject}><Trash2 size={15}/></button>}
@@ -232,7 +252,7 @@ function CodeRepository({ id, notify, canEdit }: { id: string; notify: (message:
           <div className="eyebrow">{search.length} MATCHING FILES</div>
           {search.map(r => <div key={r.fileId} className="zy-search-hit"><button onClick={() => { const f = files.find(x => x.id === r.fileId); if (f) openFile(f, r.matches[0]?.line); }}><FileCode2 size={12}/>{r.path}</button>{r.matches.map(m => <button key={m.line} className="zy-search-line" onClick={() => { const f = files.find(x => x.id === r.fileId); if (f) openFile(f, m.line); }}><span>{m.line}</span><code>{m.text}</code></button>)}</div>)}
           {!search.length && !searching && <p className="zy-muted-note">No matches.</p>}
-        </div> : <div className="zy-tree">{files.length ? renderNode(tree, 0) : <div className="drive-empty"><Code2 size={22}/><h2>An empty repository</h2><p>Upload files, a folder or a ZIP archive.</p></div>}</div>}
+        </div> : <div className="zy-tree">{files.length ? renderNode(tree, 0) : <div className="drive-empty"><Code2 size={22}/><h2>An empty repository</h2><p>Create a file, or upload files, a folder or a ZIP archive.</p></div>}</div>}
       </aside>
       <section className="code-view zy-repo-view">
         {active ? <>
@@ -261,6 +281,7 @@ function CodeRepository({ id, notify, canEdit }: { id: string; notify: (message:
         </> : <div className="doc-empty"><FileCode2/><h2>Choose a file</h2><p>Select a file from the tree to read it with syntax highlighting.</p></div>}
       </section>
     </div>
+    {creating && <NewFile projectId={id} folder={active?.file.path.replace(/[^/]*$/, '') || ''} onClose={() => setCreating(false)} onCreated={created}/>}
     {sharing && project && <ShareDialog title={project.name} visibility={project.visibility} shared={project.sharedWith || []} ownerId={project.ownerId} onClose={() => setSharing(false)} onSave={async v => { setProject(await api<CodeProject>(`/api/code-projects/${id}`, { method: 'PATCH', body: { visibility: v.visibility, sharedWith: v.shared } })); notify('Access updated'); }}/>}
   </>;
 }

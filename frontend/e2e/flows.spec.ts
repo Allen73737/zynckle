@@ -258,3 +258,32 @@ test('a code file is edited by hand: drafts survive leaving, and a teammate\'s s
   await panel.getByRole('button', { name: 'Close' }).click();
   await expect(page.locator('.code-source code')).toContainText('// two');
 });
+
+test('a new code file is created in Code Studio and never replaces an existing one', async ({ page }) => {
+  const account = await (await apiPost(page, '/api/auth/register', { name: 'Creator', email: `newfile-${unique()}@example.test`, password: 'correct-horse-42!' })).json();
+  await page.addInitScript(id => { localStorage.setItem('zynckle-token', 'cookie'); localStorage.setItem(`zynckle-tour-done-${id}`, 'yes'); }, account.user.id);
+  const project = await (await apiPost(page, '/api/code-projects', { name: 'Fresh' })).json();
+  await page.goto(`/code/${project.id}`);
+  const open = page.getByRole('button', { name: 'New file' }), name = page.getByLabel('File name'), create = page.getByRole('button', { name: 'Create', exact: true });
+  await open.click({ timeout: 60_000 });
+  await expectAccessible(page, 'the new file dialog');
+  await name.fill('src/app.js');
+  await create.click();
+  await page.getByLabel('Edit src/app.js').click();
+  await page.keyboard.type('let a = 1;');
+  await page.keyboard.press('Control+s');
+  await expect(page.getByRole('region', { name: 'Code editor' }).getByText('Saved', { exact: true })).toBeVisible();
+
+  // The next file starts in the same folder; a taken name is refused and the first file is untouched.
+  await open.click();
+  await expect(name).toHaveValue('src/');
+  await expect(create).toBeDisabled();
+  for (const [path, message] of [['src/app.js', 'already exists'], ['src', 'already a folder'], ['src/app.js/x.js', 'is a file']]) {
+    await name.fill(path);
+    await create.click();
+    await expect(page.getByRole('alert')).toContainText(message);
+  }
+  const files = await (await page.request.get(`/api/code-projects/${project.id}/files`)).json();
+  expect(files.map((f: { path: string }) => f.path)).toEqual(['src/app.js']);
+  expect((await (await page.request.get(`/api/code-files/${files[0].id}`)).json()).content).toBe('let a = 1;');
+});
