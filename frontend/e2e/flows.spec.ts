@@ -31,6 +31,8 @@ const apiPost = (page: Page, path: string, data: unknown) => page.request.post(p
 
 /** Fail on critical and serious accessibility problems (including colour contrast); list everything in the output. */
 async function expectAccessible(page: Page, where: string) {
+  // Text that is still fading in has a false, lower contrast, so let entrance animations finish (endless ones are ignored).
+  await page.evaluate(() => Promise.allSettled(document.getAnimations().filter(a => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime)).map(a => a.finished)));
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
   const blocking = results.violations.filter(v => v.impact === 'critical' || v.impact === 'serious');
   for (const v of results.violations) console.log(`[axe ${where}] ${v.impact} ${v.id}: ${v.help} (${v.nodes.length})`);
