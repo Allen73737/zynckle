@@ -150,6 +150,10 @@ export default function Dashboard({
         </NavLink>
       </nav>
 
+      {/* Wide main column; focus tasks stay beside it from the top of the page */}
+      <section className="dashboard-content-split">
+        {/* Left Column (Primary Operations) */}
+        <div className="split-primary-col">
       {/* Optional Welcome Banner */}
       {showIntro && (
         <section className="intro-strip">
@@ -331,10 +335,6 @@ export default function Dashboard({
       {/* 14-Day Workspace Activity Pulse */}
       <Pulse activity={activity} />
 
-      {/* Main Responsive Two-Column Layout */}
-      <section className="dashboard-content-split">
-        {/* Left Column (Primary Operations) */}
-        <div className="split-primary-col">
           {/* Projects Portfolio Section */}
           <div className="dashboard-panel">
             <div className="section-heading compact">
@@ -536,8 +536,8 @@ export default function Dashboard({
                 </button>
               ))}
               {loaded && !activeRailTasks.length && (
-                <div className="inline-empty text-center py-4">
-                  <CheckCircle2 size={24} className="text-muted mb-1 mx-auto" />
+                <div className="inline-empty">
+                  <CheckCircle2 size={24} className="text-muted mb-1" />
                   <p>All caught up in this view!</p>
                 </div>
               )}

@@ -176,6 +176,7 @@
 :root.zy-focus .page-content {
   max-width: 900px;
   padding-top: 6vh;
+  margin: 0 auto;
 }
 
 :root.zy-focus .docs-layout {
@@ -836,3 +837,24 @@
   .zy-pulse-line { animation: none; stroke-dashoffset: 0; }
   .zy-tl-bar, .zy-capture-chips span.on, .zy-ed-front { animation: none; }
 }
+
+/* ---------- Today: main column and side rail ---------- */
+.today-edition-root .main-col, .today-edition-root .side-rail { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.today-edition-root .content-grid { gap: 28px; align-items: start; }
+.hero-project-card { padding: 12px 0 20px; }
+.hero-project-top { display: flex; align-items: center; gap: 12px; }
+.hero-tag-kicker { color: var(--muted); font-size: 13px; font-weight: 600; }
+.hero-project-name { margin: 6px 0 10px; font-size: clamp(26px, 2.6vw, 38px); letter-spacing: -.02em; line-height: 1.12; }
+.hero-project-desc { max-width: 62ch; margin-bottom: 20px; color: var(--muted); }
+.hero-project-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.panel-header, .rail-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.panel-title-wrap { display: flex; align-items: center; gap: 10px; }
+.panel-title { display: flex; align-items: center; gap: 8px; margin: 0; }
+.badge-count { min-width: 24px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 12px; color: var(--muted); font-size: 12px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+.badge-attention { border-color: var(--line-strong); color: var(--ink-strong); }
+.panel-action-link { display: inline-flex; align-items: center; gap: 6px; flex: none; color: var(--muted); font-size: 13.5px; text-decoration: none; }
+.panel-action-link:hover { color: var(--ink-strong); }
+.panel-empty-state { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 20px 0 6px; color: var(--muted); }
+.panel-empty-state p { margin: 0; color: var(--muted); font-size: 14.5px; }
+.rail-panel-title { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-strong); font-size: 16px; font-weight: 650; }
+.rail-panel-body p { font-size: 14.5px; line-height: 1.6; }

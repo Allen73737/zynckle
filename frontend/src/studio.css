@@ -31,6 +31,13 @@
   flex-wrap: wrap;
 }
 
+/* Page actions that need two rows stay on the right edge. */
+@media(min-width: 621px) {
+  .welcome-row .zy-head-actions {
+    justify-content: flex-end;
+  }
+}
+
 .zy-compact-head {
   margin-bottom: 24px;
 }
@@ -1331,9 +1338,8 @@
 }
 
 .zy-ai-empty {
-  margin: auto;
-  max-width: 560px;
-  text-align: center;
+  margin: auto 0;
+  max-width: 640px;
   color: var(--muted);
 }
 
@@ -2433,7 +2439,7 @@
   border-radius: var(--radius-md);
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
 }
 
@@ -3790,8 +3796,12 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--ink-strong) 15%, transparent);
 }
 .zy-empty-panel {
-  padding: 16px 8px;
-  text-align: center;
+  padding: 12px 0 4px;
+}
+
+.zy-empty-panel .button-secondary {
+  padding: 0 14px;
+  white-space: nowrap;
 }
 .zy-blocked-frame {
   display: flex;

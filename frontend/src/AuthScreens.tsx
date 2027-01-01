@@ -105,7 +105,7 @@ export default function AuthGate({ onSuccess, theme, onTheme }: { onSuccess: (to
         className="auth-aside-art"
         style={{ transform: `perspective(900px) rotateX(${tilt.x}deg) rotateY(${tilt.y}deg)` }}
       >
-        <ZynckleLogo size={310} variant="hero" />
+        <ZynckleLogo size={520} variant="hero" />
       </div>
       <p>Plan with clarity.<br />Make with intention.</p>
       <span>YOUR WORK, IN GOOD COMPANY.</span>

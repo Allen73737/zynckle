@@ -191,7 +191,7 @@
 :root[data-theme=light] .zy-brief-stats .alert,
 :root[data-theme=light] .zy-brief-stats .alert b { color: #c42b30; }
 /* The preview frame is white for embedded sites; its empty and blocked states sit on the app surface instead. */
-.preview-frame > .doc-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; padding: 24px; background: var(--surface); }
+.preview-frame > .doc-empty { text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; padding: 24px; background: var(--surface); }
 
 /* Documents focus mode floating exit pill */
 .zy-focus-exit-pill {
@@ -279,3 +279,31 @@
 
 /* The footer has more links than a phone is wide. */
 .page-footer { flex-wrap: wrap; }
+
+/* ---------- Small screens: stack instead of squeezing ---------- */
+@media (max-width: 900px) {
+  /* The editor and the PDF each need the full width. */
+  .latex-studio-container .zy-latex,
+  .latex-studio-container .zy-latex .latex-layout,
+  .page-content .preview-workspace { grid-template-columns: minmax(0, 1fr); }
+  .latex-studio-container .zy-latex .latex-layout { height: auto; }
+  .latex-studio-container .latex-layout > * { min-width: 0; min-height: 420px; }
+  .latex-studio-container .compiler-status { flex-wrap: wrap; }
+}
+@media (max-width: 620px) {
+  .page-content .section-heading { flex-wrap: wrap; align-items: flex-start; gap: 12px; }
+  .page-content .section-heading > * { max-width: 100%; }
+  .page-content .section-heading:not(.compact) > :first-child { flex: 1 1 100%; }
+  .zy-segmented button, .latex-layout-switcher .layout-btn { flex: none; white-space: nowrap; }
+  .latex-studio-container .latex-layout-switcher { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .empty-state > div { flex-wrap: wrap; }
+  .page-content .hero-actions { flex-wrap: wrap; }
+  .page-content .hero-actions .hero-btn { white-space: nowrap; padding: 0 14px; }
+  .page-content .hero-actions .zy-segmented { flex: 1 1 100%; }
+  .page-content .preview-stage-toolbar { flex-wrap: wrap; height: auto; }
+  .empty-state button { white-space: nowrap; }
+  .page-content .empty-state { padding: 32px 20px; }
+  .page-content .intro-strip { flex-wrap: wrap; padding: 16px 40px 16px 16px; }
+  .page-content .intro-copy { flex: 1 1 calc(100% - 70px); }
+  .page-content .starter-seed-card { flex-direction: column; align-items: flex-start; }
+}
